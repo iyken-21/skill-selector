@@ -1,0 +1,438 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Studio</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100vh; display: grid; grid-template-columns: 420px 1fr; font: 14px/1.6 system-ui, "Hiragino Sans", sans-serif; color: #1f2328; background: #f6f7f9; }
+  #chat { display: flex; flex-direction: column; border-right: 1px solid #d8dbe0; background: #fff; min-height: 0; }
+  header { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; }
+  header .title { font-weight: 600; flex: 1; }
+  button, select { font: inherit; border: 1px solid #d0d4da; background: #fff; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+  button:hover { background: #f1f3f5; }
+  button.on { background: #1f6feb; color: #fff; border-color: #1f6feb; }
+  #log { flex: 1; overflow-y: auto; padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+  #log:empty::before {
+    white-space: pre-line; color: #8b949e; font-size: 13px; line-height: 1.7;
+    content: "使い方\A\A■ 新しく作る\A下の入力欄に作りたいものを書いて送信。\A例: 来期の採用計画を 5 枚のスライドに\A\A■ 一部だけ直す\A右上の「要素を選択」→ プレビューで直したい所をクリック → 入力欄にどう変えるか書いて送信。\A\A■ 手元のファイルから作る・作り変える\A 1.「ベースを選ぶ…」で元の HTML / Markdown / テキストを選ぶ\A 2. レシピ（資料の形式）とテーマ（見た目）を選ぶ\A 3.「作り変える」を押す\A元のファイルは残り、別ファイルができます。";
+  }
+  .msg { white-space: pre-wrap; word-break: break-word; }
+  .user { align-self: flex-end; background: #eef4ff; border-radius: 10px; padding: 8px 12px; max-width: 90%; }
+  .assistant { padding: 2px 2px; }
+  .tool { font: 12px/1.4 ui-monospace, monospace; color: #6a737d; }
+  .meta { font-size: 12px; color: #8b949e; }
+  .err { color: #cf222e; }
+  #chip { display: none; margin: 0 12px; padding: 6px 10px; border: 1px dashed #1f6feb; border-radius: 6px; font: 12px ui-monospace, monospace; color: #1f6feb; }
+  #chip button { float: right; padding: 0 6px; font-size: 12px; }
+  form { display: flex; gap: 8px; padding: 12px; }
+  textarea { flex: 1; resize: none; height: 72px; font: inherit; padding: 8px; border: 1px solid #d0d4da; border-radius: 8px; }
+  #preview { display: flex; flex-direction: column; min-height: 0; }
+  #bar { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #e5e7eb; background: #fff; }
+  #bar select { min-width: 240px; }
+  #bar .hint { color: #8b949e; font-size: 12px; }
+  #remake { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-bottom: 1px solid #e5e7eb; background: #fafbfc; font-size: 13px; }
+  #remake select { max-width: 260px; }
+  #remake .base { color: #57606a; }
+  #remake .base b { font-family: ui-monospace, monospace; font-weight: 500; }
+  dialog { width: 680px; max-height: 88vh; padding: 0; border: 1px solid #d0d4da; border-radius: 10px; }
+  dialog::backdrop { background: rgba(0,0,0,.25); }
+  dialog .head { display: flex; gap: 8px; align-items: center; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; }
+  dialog .path { flex: 1; font: 12px ui-monospace, monospace; color: #57606a; overflow-wrap: anywhere; }
+  dialog ul { list-style: none; margin: 0; padding: 4px 0; max-height: 30vh; overflow-y: auto; }
+  dialog h3 button { float: right; font-weight: normal; }
+  dialog h3 { margin: 0; padding: 10px 14px 4px; font-size: 12px; color: #57606a; font-weight: 600; }
+  dialog .filter { display: block; width: calc(100% - 28px); margin: 4px 14px; padding: 5px 8px; font: inherit; font-size: 13px; border: 1px solid #d0d4da; border-radius: 6px; }
+  dialog li.recent { display: flex; gap: 8px; align-items: baseline; }
+  dialog li.recent .where { flex: 1; color: #8b949e; font: 11px ui-monospace, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  dialog li.recent time { color: #8b949e; font-size: 11px; white-space: nowrap; }
+  dialog li { padding: 5px 14px; cursor: pointer; }
+  dialog li:hover { background: #f1f3f5; }
+  dialog li.dir::before { content: "▸ "; color: #8b949e; }
+  dialog .html { color: #1f6feb; }
+  dialog .none { color: #8b949e; cursor: default; }
+  iframe { flex: 1; border: 0; background: #fff; }
+  #empty { flex: 1; display: grid; place-items: center; color: #8b949e; }
+  #empty[hidden] { display: none; }
+</style>
+</head>
+<body>
+<section id="chat">
+  <header>
+    <span class="title">Studio</span>
+    <button id="newSession" title="会話をリセット">新しい会話</button>
+  </header>
+  <div id="log"></div>
+  <div id="chip"><button id="clearSel">×</button><span></span></div>
+  <form id="form">
+    <textarea id="input" placeholder="何を作る？ / 選択した要素をどう変える？（Cmd+Enter で送信）"></textarea>
+    <button id="send" type="submit">送信</button>
+  </form>
+</section>
+<section id="preview">
+  <div id="bar">
+    <select id="files"></select>
+    <button id="pick" title="プレビューの要素をクリックして選択">要素を選択</button>
+    <button id="reload">再読込</button>
+    <span class="hint" id="hint"></span>
+  </div>
+  <div id="remake">
+    <button id="chooseBase" title="元にする HTML / Markdown / テキストを選ぶ">ベースを選ぶ…</button>
+    <button id="setBase" title="表示中のファイルを作り変えの元にする">表示中をベースに</button>
+    <span class="base">ベース: <b id="baseName">未設定</b></span>
+    <select id="recipe"></select>
+    <select id="theme"><option value="">テーマ指定なし</option></select>
+    <button id="remakeBtn">作り変える</button>
+  </div>
+  <div id="empty">まだファイルがありません。左で依頼すると、ここにプレビューが出ます。</div>
+  <iframe id="frame" hidden></iframe>
+</section>
+
+<dialog id="browser">
+  <h3>最近 Claude Code で作った・直したファイル<button id="closeBrowser">閉じる</button></h3>
+  <input id="recentFilter" class="filter" placeholder="名前やフォルダで絞り込み">
+  <ul id="recentList"><li class="none">読み込み中…</li></ul>
+  <h3>フォルダから選ぶ</h3>
+  <div class="head">
+    <button id="upDir">↑ 上へ</button>
+    <span class="path" id="dirPath"></span>
+  </div>
+  <ul id="dirList"></ul>
+</dialog>
+
+<script>
+// Studio 自身がプレビューに読み込まれたら入れ子になるので何もしない
+if (window !== window.top) {
+  document.body.innerHTML = '<p style="padding:24px;color:#8b949e">Studio 自身はプレビューできません。</p>';
+  throw new Error("nested studio");
+}
+const $ = (id) => document.getElementById(id);
+const log = $("log"), input = $("input"), frame = $("frame"), filesSel = $("files");
+let sessionId = localStorage.getItem("studio.sessionId") || "";
+let selection = null;
+let running = null; // AbortController
+let picking = false;
+
+// ---- chat ----
+function add(cls, text) {
+  const el = document.createElement("div");
+  el.className = "msg " + cls;
+  el.textContent = text;
+  log.appendChild(el);
+  log.scrollTop = log.scrollHeight;
+  return el;
+}
+
+let pendingOpen = null; // 作り変えの出力ファイル。できたらプレビューを切り替える
+async function send(message, openWhenReady) {
+  pendingOpen = openWhenReady || null;
+  add("user", message + (selection ? `\n[選択: ${selection.selector}]` : ""));
+  running = new AbortController();
+  $("send").textContent = "停止";
+  let current = null;
+  try {
+    const res = await fetch("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, sessionId, file: filesSel.value || undefined, selection }),
+      signal: running.signal,
+    });
+    const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+    let buf = "";
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += value;
+      const lines = buf.split("\n");
+      buf = lines.pop();
+      for (const line of lines) {
+        if (!line) continue;
+        const ev = JSON.parse(line);
+        if (ev.type === "init") {
+          sessionId = ev.sessionId;
+          localStorage.setItem("studio.sessionId", sessionId);
+        } else if (ev.type === "text") {
+          if (!current) current = add("assistant", "");
+          current.textContent += ev.text;
+          log.scrollTop = log.scrollHeight;
+        } else if (ev.type === "tool") {
+          add("tool", `▸ ${ev.name} ${ev.detail}`);
+          current = null;
+        } else if (ev.type === "done") {
+          sessionId = ev.sessionId;
+          localStorage.setItem("studio.sessionId", sessionId);
+          add(ev.isError ? "meta err" : "meta", `${ev.error ?? "完了"} · $${(ev.costUsd ?? 0).toFixed(3)}`);
+        } else if (ev.type === "error") {
+          add("meta err", ev.message);
+        }
+      }
+    }
+  } catch (e) {
+    if (e.name !== "AbortError") add("meta err", String(e));
+    else add("meta", "停止しました");
+  } finally {
+    running = null;
+    $("send").textContent = "送信";
+    clearSelection();
+  }
+}
+
+$("form").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (running) return running.abort();
+  const text = input.value.trim();
+  if (!text) return;
+  input.value = "";
+  send(text);
+});
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("form").requestSubmit();
+});
+$("newSession").addEventListener("click", () => {
+  sessionId = "";
+  localStorage.removeItem("studio.sessionId");
+  log.innerHTML = "";
+  add("meta", "新しい会話を始めます");
+});
+
+// ---- preview ----
+async function refreshFiles() {
+  const files = await (await fetch("/files")).json();
+  const cur = filesSel.value || localStorage.getItem("studio.file");
+  filesSel.innerHTML = files.map((f) => `<option>${f.replace(/</g, "&lt;")}</option>`).join("");
+  if (files.includes(cur)) filesSel.value = cur;
+  const has = files.length > 0;
+  $("empty").hidden = has;
+  frame.hidden = !has;
+  return files;
+}
+
+function load(keepScroll) {
+  if (!filesSel.value) return;
+  localStorage.setItem("studio.file", filesSel.value);
+  let y = 0;
+  try { y = keepScroll ? frame.contentWindow.scrollY : 0; } catch {}
+  frame.onload = () => {
+    try { frame.contentWindow.scrollTo(0, y); } catch {}
+    if (picking) attachPicker();
+  };
+  frame.src = "/preview/" + filesSel.value.split("/").map(encodeURIComponent).join("/") + "?t=" + Date.now();
+}
+
+filesSel.addEventListener("change", () => load(false));
+$("reload").addEventListener("click", () => load(true));
+
+let reloadTimer;
+function connectEvents() {
+  const ws = new WebSocket(`ws://${location.host}/events`);
+  ws.onmessage = onFileEvent;
+  ws.onclose = () => setTimeout(connectEvents, 2000); // サーバー再起動に追従
+}
+connectEvents();
+async function onFileEvent(e) {
+  const { file } = JSON.parse(e.data);
+  clearTimeout(reloadTimer);
+  reloadTimer = setTimeout(async () => {
+    const before = filesSel.value;
+    const files = await refreshFiles();
+    if (pendingOpen && file === pendingOpen && files.includes(file)) { filesSel.value = file; pendingOpen = null; load(false); }
+    else if (!before && files.length) { filesSel.value = files.includes(file) ? file : files[0]; load(false); }
+    else if (/\.(md|markdown|txt)$/i.test(before) && /\.html?$/i.test(file) && files.includes(file)) { filesSel.value = file; load(false); } // 素材から HTML ができたら表示を切り替える
+    else if (file === filesSel.value) load(true);
+  }, 300);
+}
+
+// ---- remake from base ----
+// ベースは作業フォルダとセットで覚える: { dir, file }
+let workDir = "";
+let base = "";
+function showBase() {
+  $("baseName").textContent = base || "未設定";
+  $("baseName").title = workDir;
+}
+function setBase(file) {
+  base = file;
+  localStorage.setItem("studio.base", JSON.stringify({ dir: workDir, file }));
+  showBase();
+}
+$("setBase").addEventListener("click", () => { if (filesSel.value) setBase(filesSel.value); });
+
+// ---- base file browser ----
+let browsing = "";
+let browseSeq = 0;
+async function browse(dir) {
+  const seq = ++browseSeq;
+  const res = await fetch("/browse" + (dir ? "?dir=" + encodeURIComponent(dir) : ""));
+  if (!res.ok || seq !== browseSeq) return;
+  const data = await res.json();
+  if (seq !== browseSeq) return;
+  browsing = data.dir;
+  $("dirPath").textContent = data.dir;
+  $("upDir").disabled = !data.parent;
+  $("upDir").onclick = () => browse(data.parent);
+  const list = $("dirList");
+  list.innerHTML = "";
+  if (!data.entries.length) list.innerHTML = '<li class="none">フォルダも対象のファイルもありません</li>';
+  for (const e of data.entries) {
+    const li = document.createElement("li");
+    li.className = e.dir ? "dir" : "html";
+    li.textContent = e.name;
+    const path = data.dir + "/" + e.name;
+    li.onclick = () => (e.dir ? browse(path) : openBase(path));
+    list.appendChild(li);
+  }
+}
+
+async function openBase(path) {
+  if (running) return add("meta err", "応答中はベースを切り替えられません");
+  const res = await fetch("/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path }) });
+  if (!res.ok) return add("meta err", await res.text());
+  const { workDir: dir, file } = await res.json();
+  if (dir !== workDir) {
+    // 会話は作業フォルダごとに保存されるので、フォルダが変わったら新しい会話にする
+    sessionId = "";
+    localStorage.removeItem("studio.sessionId");
+    log.innerHTML = "";
+    add("meta", `作業フォルダ: ${dir}`);
+  }
+  workDir = dir;
+  setBase(file);
+  $("browser").close();
+  localStorage.setItem("studio.file", file);
+  filesSel.value = "";
+  await refreshFiles();
+  load(false);
+}
+
+// ---- recent files from other Claude Code sessions ----
+let recentFiles = [];
+const ago = (ms) => {
+  const m = Math.round((Date.now() - ms) / 60000);
+  return m < 60 ? `${m} 分前` : m < 1440 ? `${Math.round(m / 60)} 時間前` : `${Math.round(m / 1440)} 日前`;
+};
+function renderRecent() {
+  const q = $("recentFilter").value.trim().toLowerCase();
+  const list = $("recentList");
+  const hits = recentFiles.filter((f) => !q || f.path.toLowerCase().includes(q));
+  list.innerHTML = hits.length ? "" : '<li class="none">見つかりません</li>';
+  for (const f of hits) {
+    const li = document.createElement("li");
+    li.className = "recent";
+    li.title = f.path;
+    li.innerHTML = '<span class="html"></span><span class="where"></span><time></time>';
+    li.children[0].textContent = f.name;
+    li.children[1].textContent = f.dir.replace(/^\/Users\/[^/]+/, "~");
+    li.children[2].textContent = ago(f.mtime);
+    li.onclick = () => openBase(f.path);
+    list.appendChild(li);
+  }
+}
+async function loadRecent() {
+  const res = await fetch("/recent");
+  if (!res.ok) return ($("recentList").innerHTML = `<li class="none">${await res.text()}</li>`);
+  recentFiles = await res.json();
+  renderRecent();
+}
+$("recentFilter").addEventListener("input", renderRecent);
+
+$("chooseBase").addEventListener("click", () => { loadRecent(); browse(browsing || workDir); $("browser").showModal(); });
+$("closeBrowser").addEventListener("click", () => $("browser").close());
+$("remakeBtn").addEventListener("click", () => {
+  if (running) return;
+  if (!base) return add("meta err", "先に「ベースにする」でベースのファイルを決めてください");
+  const r = $("recipe").selectedOptions[0];
+  const theme = $("theme").value;
+  const out = base.replace(/\.(html?|md|markdown|txt)$/i, "") + "." + r.value + (theme ? "." + theme : "") + ".html";
+  const extra = input.value.trim();
+  input.value = "";
+  send([
+    `ベース \`${base}\` を元に、レシピ「${r.value}（${r.textContent}）」の形式で作り変えて \`${out}\` に保存してください。`,
+    `使うスキル（順に）: ${r.dataset.steps}`,
+    theme ? `見た目は theme-factory の ${theme} テーマを使う。` : "",
+    "ベースは書き換えない。内容（事実・数値・主張）は保ち、構成と見た目をレシピに合わせる。",
+    extra ? `追加の要望: ${extra}` : "",
+  ].filter(Boolean).join("\n"), out);
+});
+
+async function loadConfig() {
+  const cfg = await (await fetch("/config")).json();
+  $("recipe").innerHTML = cfg.recipes.map((r) => `<option value="${r.id}" data-steps="${r.steps.join(", ")}">${r.label}</option>`).join("");
+  $("theme").innerHTML += cfg.themes.map((t) => `<option value="${t.id}">${t.id} — ${t.label}</option>`).join("");
+  workDir = cfg.workDir;
+  let saved = null;
+  try { saved = JSON.parse(localStorage.getItem("studio.base")); } catch {}
+  if (saved?.dir === workDir) base = saved.file;
+  else if (saved?.dir) {
+    // サーバー再起動で作業フォルダが戻っていたら、前回のベースを開き直す
+    const res = await fetch("/open", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ path: saved.dir + "/" + saved.file }) });
+    if (res.ok) { workDir = (await res.json()).workDir; base = saved.file; }
+  }
+  showBase();
+}
+
+// ---- element picker ----
+function cssPath(el) {
+  const parts = [];
+  while (el && el.nodeType === 1 && el.tagName !== "HTML") {
+    if (el.id) { parts.unshift("#" + CSS.escape(el.id)); break; }
+    let part = el.tagName.toLowerCase();
+    const cls = [...el.classList].filter((c) => c !== "__studio_hover").slice(0, 2);
+    if (cls.length) part += "." + cls.map(CSS.escape).join(".");
+    const sibs = el.parentElement ? [...el.parentElement.children].filter((s) => s.tagName === el.tagName) : [];
+    if (sibs.length > 1) part += `:nth-of-type(${sibs.indexOf(el) + 1})`;
+    parts.unshift(part);
+    el = el.parentElement;
+  }
+  return parts.join(" > ");
+}
+
+function attachPicker() {
+  const doc = frame.contentDocument;
+  if (!doc || doc.__studioPicker) return;
+  doc.__studioPicker = true;
+  const style = doc.createElement("style");
+  style.textContent = ".__studio_hover{outline:2px solid #1f6feb !important;outline-offset:2px;cursor:crosshair !important}";
+  doc.head.appendChild(style);
+  let last = null;
+  doc.addEventListener("mouseover", (e) => {
+    if (!picking) return;
+    last?.classList.remove("__studio_hover");
+    last = e.target;
+    last.classList.add("__studio_hover");
+  }, true);
+  doc.addEventListener("click", (e) => {
+    if (!picking) return;
+    e.preventDefault();
+    e.stopPropagation();
+    last?.classList.remove("__studio_hover");
+    const el = e.target;
+    const html = el.outerHTML;
+    selection = { file: filesSel.value, selector: cssPath(el), html: html.length > 1500 ? html.slice(0, 1500) + "…" : html };
+    showSelection();
+    setPicking(false);
+    input.focus();
+  }, true);
+}
+
+function setPicking(on) {
+  picking = on;
+  $("pick").classList.toggle("on", on);
+  $("hint").textContent = on ? "変えたい要素をクリック" : "";
+  if (on) attachPicker();
+  else frame.contentDocument?.querySelectorAll(".__studio_hover").forEach((n) => n.classList.remove("__studio_hover"));
+}
+
+function showSelection() {
+  $("chip").style.display = selection ? "block" : "none";
+  $("chip").querySelector("span").textContent = selection ? selection.selector : "";
+}
+function clearSelection() { selection = null; showSelection(); }
+
+$("pick").addEventListener("click", () => setPicking(!picking));
+$("clearSel").addEventListener("click", clearSelection);
+
+loadConfig().then(refreshFiles).then((files) => { if (files.length) load(false); });
+if (sessionId) add("meta", "前回の会話を続けます（リセットは「新しい会話」）");
+</script>
+</body>
+</html>

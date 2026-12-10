@@ -1,0 +1,380 @@
+# skill-selector カタログ
+# 資料・プロダクトのテイストを決めるスキルの一覧と、用途別の組み合わせ（レシピ）。
+# 使ってみて合う・合わないが分かったら、該当スキルの note かレシピを直す。
+#
+# role の意味
+#   build   : 成果物そのものを組み立てる（形式を決める主スキル）
+#   content : 中身・構成・文章の質を上げる
+#   taste   : 見た目の方向性を決める（テーマ・美意識）
+#   tone    : 既存デザインの強弱を調整する（後から当てる）
+#   finish  : 仕上げ・検査
+#   tool    : スキルではなくツール（MCP など）
+
+skills:
+  # ---------- build ----------
+  - name: consulting-pptx-skill
+    role: build
+    formats: [slides-html, pdf, pptx]
+    tones: [formal, logical, dense]
+    use_when: 経営会議・顧客提案など、判断を求めるスライド。数字の出典管理と機械チェックまで込み
+    avoid_when: 勉強会・LT のような見せる発表、遊びのある資料
+
+  - name: frontend-slides
+    role: build
+    formats: [slides-html]
+    tones: [bold, visual, playful, modern]
+    use_when: 勉強会・LT・カンファレンス・ピッチなど、見せて惹きつける発表。プリセットからスタイルを選べる
+    avoid_when: 文字と数字で論理を詰める会議資料
+
+  - name: anthropic-skills:pptx
+    role: build
+    formats: [pptx]
+    use_when: 納品形式が .pptx 指定のとき。既存 PowerPoint への差し込み
+    note: テイストは別スキル（theme-factory など）で決めてから使う
+
+  - name: anthropic-skills:docx
+    role: build
+    formats: [docx]
+    use_when: Word 形式で渡す契約書・報告書・提出書類
+
+  - name: anthropic-skills:xlsx
+    role: build
+    formats: [xlsx]
+    use_when: 表・試算・管理表を Excel で渡すとき
+
+  - name: anthropic-skills:pdf
+    role: build
+    formats: [pdf]
+    use_when: PDF の生成・結合・加工
+
+  - name: frontend-design
+    role: build
+    formats: [web, html, artifact]
+    tones: [distinctive, editorial, crafted]
+    use_when: LP・説明ページ・Web UI を「テンプレっぽくない」見た目で作る。題材から美意識を決める
+    note: HTML 資料全般の土台にしてよい
+
+  - name: ui-ux-pro-max
+    role: build
+    formats: [web, app]
+    tones: [any]
+    use_when: Web/アプリ UI。50 スタイル・21 パレット・50 フォントペアから選んで組みたいとき
+
+  - name: frontend-ui-engineering
+    role: build
+    formats: [web, app]
+    tones: [production, clean]
+    use_when: 本番品質のコンポーネント・画面実装
+
+  - name: frontend-ui-dark-ts
+    role: build
+    formats: [web, app]
+    tones: [dark, glass, techy]
+    use_when: ダークテーマの管理画面・ダッシュボード（React + Tailwind）
+
+  - name: mobile-design
+    role: build
+    formats: [ios, android]
+    use_when: モバイルアプリの画面設計全般
+
+  - name: hig-foundations
+    role: taste
+    formats: [ios, macos]
+    use_when: Apple らしさ（HIG の色・文字・SF Symbols）に寄せたいとき
+
+  - name: everything-claude-code:liquid-glass-design
+    role: taste
+    formats: [ios]
+    tones: [glass, apple, modern]
+    use_when: iOS 26 の Liquid Glass 表現を使う SwiftUI 画面
+
+  - name: kpi-dashboard-design
+    role: build
+    formats: [dashboard]
+    use_when: KPI の選び方から設計する業務ダッシュボード
+
+  - name: example-skills:canvas-design
+    role: build
+    formats: [png, pdf, poster]
+    tones: [artistic, visual]
+    use_when: ポスター・一枚絵・ビジュアル作品
+
+  - name: example-skills:algorithmic-art
+    role: build
+    formats: [generative]
+    tones: [artistic, experimental]
+    use_when: p5.js のジェネラティブアート
+
+  - name: scroll-experience
+    role: build
+    formats: [web]
+    tones: [cinematic, immersive]
+    use_when: スクロール連動のストーリー型ページ（製品紹介・特集）
+
+  - name: 3d-web-experience
+    role: build
+    formats: [web]
+    tones: [immersive, techy]
+    use_when: Three.js などの 3D 表現
+
+  - name: interactive-portfolio
+    role: build
+    formats: [web]
+    tones: [personal, memorable]
+    use_when: 個人・制作実績のポートフォリオ
+
+  # ---------- content ----------
+  - name: example-skills:doc-coauthoring
+    role: content
+    formats: [doc]
+    use_when: 提案書・仕様書・設計書・意思決定文書を対話しながら構造化して書く
+
+  - name: data-storytelling
+    role: content
+    formats: [slides-html, doc, dashboard]
+    use_when: 分析結果を意思決定者に伝える物語に組み立てる
+
+  - name: dataviz
+    role: content
+    formats: [any]
+    use_when: グラフ・チャートを1つでも描くとき（配色・凡例・軸のルール）
+
+  - name: mermaid-expert
+    role: content
+    formats: [doc, html]
+    use_when: フロー図・シーケンス図・ER 図
+
+  - name: copywriting
+    role: content
+    formats: [web]
+    tones: [persuasive]
+    use_when: LP・料金・機能ページの訴求コピー
+
+  - name: everything-claude-code:investor-materials
+    role: content
+    formats: [slides-html, doc, xlsx]
+    use_when: ピッチデッキ・投資家向けメモ・資金計画の中身
+
+  - name: everything-claude-code:article-writing
+    role: content
+    formats: [doc, web]
+    use_when: ブログ・ガイド・ニュースレターなど長文の記事
+
+  - name: example-skills:internal-comms
+    role: content
+    formats: [doc, chat]
+    tones: [plain]
+    use_when: 社内告知・週報・障害報告・FAQ
+
+  # ---------- taste ----------
+  - name: example-skills:theme-factory
+    role: taste
+    formats: [slides-html, pptx, doc, web]
+    use_when: 配色とフォントを 10 種のプリセットから即決したいとき
+    themes:
+      ocean-depths: 落ち着いた信頼感（金融・BtoB）
+      sunset-boulevard: 暖かく華やか
+      forest-canopy: 自然・アーシー
+      modern-minimalist: グレースケールの端正さ（社内・技術）
+      golden-hour: 秋色の重厚さ
+      arctic-frost: 冷たく澄んだ
+      desert-rose: くすみ色の上品さ
+      tech-innovation: 強いテック感（プロダクト発表）
+      botanical-garden: 爽やか・オーガニック
+      midnight-galaxy: ドラマチックな濃色
+
+  - name: claude-artifacts:guide(topic=design)
+    role: tool
+    formats: [artifact]
+    use_when: claude.ai のアーティファクトとして公開するページ。公開前に必ず読む
+
+  # ---------- tone（後から強弱を足し引きする） ----------
+  - name: bolder
+    role: tone
+    use_when: 無難で地味。もっと印象を強くしたい
+  - name: quieter
+    role: tone
+    use_when: 派手すぎ・うるさい。落ち着かせたい
+  - name: distill
+    role: tone
+    use_when: 要素が多い。削ってシンプルにしたい
+  - name: colorize
+    role: tone
+    use_when: モノトーンで単調。色で表情を足したい
+  - name: delight
+    role: tone
+    use_when: 機能的だが味気ない。遊び心を足したい
+  - name: animate
+    role: tone
+    use_when: 動きで分かりやすさ・楽しさを足したい
+  - name: adapt
+    role: tone
+    use_when: スマホ・印刷など別の環境に合わせたい
+
+  # ---------- finish ----------
+  - name: yomiyasu
+    role: finish
+    formats: [any]
+    use_when: 日本語の文章がある成果物すべて。最後に推敲する
+  - name: beautiful-prose
+    role: finish
+    use_when: 英語の文章を締める
+  - name: clarify
+    role: finish
+    use_when: UI の文言・エラーメッセージ・ラベルを分かりやすくする
+  - name: critique
+    role: finish
+    use_when: 作ったデザインを UX 観点で講評してから直す
+  - name: polish
+    role: finish
+    use_when: 出す直前の整列・余白・一貫性の最終確認
+  - name: audit
+    role: finish
+    use_when: アクセシビリティ・性能・レスポンシブの監査
+  - name: harden
+    role: finish
+    use_when: 長文・多言語・エラーなど端のケースに耐える UI にする
+  - name: normalize
+    role: finish
+    use_when: 既存のデザインシステムに揃える
+
+# 使わないもの（理由つき）
+excluded:
+  - name: brand-guidelines / brand-guidelines-anthropic / brand-guidelines-community
+    reason: Anthropic の社内ブランド専用
+  - name: nanobanana-ppt-skills / ui-skills
+    reason: 外部リポジトリへのリンクだけで中身がない
+  - name: design-md / stitch-ui-design
+    reason: Google Stitch 前提
+
+# 用途別レシピ。上から順に当てはまるものを探す。
+# group は画面の一覧で見出しにするカテゴリ。steps は使う順番。optional は条件が合うときだけ足す。
+recipes:
+  - id: exec-deck
+    label: 経営会議・顧客提案のスライド
+    group: スライド
+    match: [経営会議, 役員, 意思決定, 提案, 稟議, 顧客向け, 報告会]
+    steps: [consulting-pptx-skill, dataviz, yomiyasu]
+    optional:
+      - { skill: "anthropic-skills:pptx", when: 納品が .pptx 指定 }
+      - { skill: data-storytelling, when: 分析結果が主役 }
+
+  - id: pitch-deck
+    label: 投資家ピッチ・資金調達
+    group: スライド
+    match: [ピッチ, 投資家, 資金調達, VC, アクセラレーター]
+    steps: ["everything-claude-code:investor-materials", frontend-slides, dataviz, yomiyasu]
+    optional:
+      - { skill: bolder, when: 印象が弱い }
+
+  - id: talk-slides
+    label: 勉強会・LT・カンファレンス登壇
+    group: スライド
+    match: [LT, 勉強会, 登壇, カンファレンス, 発表, セミナー]
+    steps: [frontend-slides, yomiyasu]
+    optional:
+      - { skill: "example-skills:theme-factory", when: 配色を早く決めたい }
+      - { skill: animate, when: 動きで見せたい }
+
+  - id: design-doc
+    label: 提案書・仕様書・設計書（文書）
+    group: 文書・記事
+    match: [仕様書, 設計書, 提案書, 要件定義, ADR, 企画書]
+    steps: ["example-skills:doc-coauthoring", mermaid-expert, yomiyasu]
+    optional:
+      - { skill: "anthropic-skills:docx", when: Word で提出 }
+      - { skill: frontend-design, when: HTML で見せる }
+
+  - id: explainer-page
+    label: 説明ページ・手順書・ガイド（HTML / アーティファクト）
+    group: Web ページ
+    match: [説明ページ, 手順書, ガイド, マニュアル, 解説, オンボーディング資料]
+    steps: [frontend-design, "claude-artifacts:guide(topic=design)", yomiyasu]
+    optional:
+      - { skill: mermaid-expert, when: フロー図がある }
+      - { skill: distill, when: 情報が多すぎる }
+
+  - id: landing-page
+    label: LP・プロダクトサイト
+    group: Web ページ
+    match: [LP, ランディング, プロダクトサイト, サービスサイト, 告知ページ]
+    steps: [frontend-design, copywriting, polish, yomiyasu]
+    optional:
+      - { skill: scroll-experience, when: ストーリーで見せたい }
+      - { skill: delight, when: ブランドに遊びがある }
+      - { skill: bolder, when: 印象が弱い }
+
+  - id: web-app-ui
+    label: Web アプリの画面
+    group: アプリの画面
+    match: [管理画面, SaaS, Webアプリ, 画面設計, UI]
+    steps: [ui-ux-pro-max, frontend-ui-engineering, critique, polish, clarify]
+    optional:
+      - { skill: normalize, when: 既存デザインシステムがある }
+      - { skill: harden, when: 本番リリース前 }
+      - { skill: audit, when: アクセシビリティ要件がある }
+
+  - id: mobile-ui
+    label: モバイルアプリの画面
+    group: アプリの画面
+    match: [iOS, Android, スマホアプリ, モバイル, SwiftUI]
+    steps: [mobile-design, hig-foundations, polish]
+    optional:
+      - { skill: "everything-claude-code:liquid-glass-design", when: iOS 26 / Liquid Glass }
+
+  - id: dashboard
+    label: KPI・業務ダッシュボード
+    group: データ
+    match: [ダッシュボード, KPI, 指標, モニタリング]
+    steps: [kpi-dashboard-design, dataviz, polish]
+    optional:
+      - { skill: frontend-ui-dark-ts, when: ダークテーマ }
+
+  - id: data-report
+    label: 分析レポート
+    group: データ
+    match: [分析, レポート, 調査結果, 振り返り]
+    steps: [data-storytelling, dataviz, yomiyasu]
+
+  - id: visual
+    label: ポスター・一枚絵・ビジュアル
+    group: ビジュアル
+    match: [ポスター, フライヤー, ビジュアル, アート, サムネイル]
+    steps: ["example-skills:canvas-design"]
+    optional:
+      - { skill: "example-skills:algorithmic-art", when: ジェネラティブ表現 }
+
+  - id: internal-comms
+    label: 社内告知・週報・報告
+    group: 文書・記事
+    match: [社内告知, 週報, 月報, 障害報告, 共有, お知らせ]
+    steps: ["example-skills:internal-comms", yomiyasu]
+
+  - id: article
+    label: ブログ・記事・ニュースレター
+    group: 文書・記事
+    match: [ブログ, 記事, note, Zenn, ニュースレター]
+    steps: ["everything-claude-code:article-writing", yomiyasu]
+
+  - id: portfolio
+    label: ポートフォリオ・個人サイト
+    group: Web ページ
+    match: [ポートフォリオ, 個人サイト, 実績]
+    steps: [interactive-portfolio, frontend-design, delight]
+
+  - id: spreadsheet
+    label: 表計算・試算表
+    group: データ
+    match: [Excel, スプレッドシート, 試算, 管理表]
+    steps: ["anthropic-skills:xlsx"]
+
+# テイストの言葉 → 足すスキル。レシピの後に重ねる。
+tone_modifiers:
+  かっちり・堅め: { theme: modern-minimalist, add: [quieter] }
+  信頼感・BtoB: { theme: ocean-depths }
+  攻め・印象強め: { theme: tech-innovation, add: [bolder] }
+  シンプル・ミニマル: { theme: modern-minimalist, add: [distill] }
+  華やか・明るい: { theme: sunset-boulevard, add: [colorize] }
+  上品・落ち着き: { theme: desert-rose, add: [quieter] }
+  遊び心・親しみ: { theme: botanical-garden, add: [delight] }
+  ドラマチック: { theme: midnight-galaxy, add: [animate] }

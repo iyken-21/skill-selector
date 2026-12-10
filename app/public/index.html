@@ -1,0 +1,105 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<title>Studio</title>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="topbar">
+  <span class="brand">Studio</span>
+  <span class="project" id="project" title="作業フォルダ"></span>
+  <button id="newBtn" class="primary" title="新しいフォルダで作り始める">＋ 新しく作る</button>
+  <button id="openBtn" title="手元の HTML / Markdown / テキストを開く">ファイルを開く</button>
+  <button id="engineBadge" class="ghost engine-badge" title="エンジンとモデルを変える"><span class="dot"></span><span id="engineLabel">…</span></button>
+  <button id="settingsBtn" class="ghost" title="設定">設定</button>
+</header>
+
+<main>
+  <section id="chat">
+    <div id="log"></div>
+    <div class="status" id="status" hidden><span class="dot"></span><span id="statusText"></span><span class="elapsed" id="statusTime"></span></div>
+    <div class="chips" id="chips"></div>
+    <form class="composer" id="form">
+      <textarea id="input" placeholder="作りたいもの・直したいことを書く"></textarea>
+      <div class="row">
+        <span class="hint">Cmd+Enter で送信</span>
+        <button id="newChat" type="button" class="ghost" title="会話だけをリセット（ファイルは残る）">会話をリセット</button>
+        <button id="send" type="submit" class="primary">送信</button>
+      </div>
+    </form>
+  </section>
+
+  <section id="stage">
+    <div class="toolbar" id="toolbar">
+      <select id="files" title="表示するファイル"></select>
+      <button id="pick" title="プレビューの要素をクリックして、そこだけ直す">要素を選んで直す</button>
+      <button id="remakeBtn" title="表示中のファイルを元に、レシピに沿った別のファイルを作る（元のファイルは残す）">レシピで作り直す…</button>
+      <span class="hint" id="pickHint"></span>
+      <span class="spacer"></span>
+      <div class="segmented" title="表示幅">
+        <button id="viewDesktop" class="on">PC</button><button id="viewMobile">スマホ</button>
+      </div>
+      <button id="reload" class="ghost" title="再読込">再読込</button>
+      <button id="popout" class="ghost" title="別タブで開く">別タブ</button>
+    </div>
+    <div id="start" hidden>
+      <div class="inner">
+        <h1>何を作りますか？</h1>
+        <p class="lead">種類を選ぶと、入力欄に書き出しが入ります。内容を書き足して送ってください。</p>
+        <div class="starters" id="starters"></div>
+        <div class="more">ほかの種類: <select id="moreRecipes"></select></div>
+        <h2>手元のファイルから始める</h2>
+        <div class="from-file">
+          <button id="startOpen">ファイルを選ぶ…</button>
+          <ul class="recent-mini" id="startRecent"><li class="none">最近のファイルを読み込み中…</li></ul>
+        </div>
+      </div>
+    </div>
+    <div class="frame-wrap" id="frameWrap" hidden><iframe id="frame" title="プレビュー"></iframe></div>
+  </section>
+</main>
+
+<dialog id="fileDialog">
+  <div class="dlg-head"><h3>ファイルを開く</h3><button class="ghost" data-close>閉じる</button></div>
+  <div class="dlg-body">
+    <h4>最近 Claude Code で作った・直したファイル</h4>
+    <input id="recentFilter" placeholder="名前やフォルダで絞り込み">
+    <ul id="recentList"><li class="none">読み込み中…</li></ul>
+    <h4>フォルダから選ぶ</h4>
+    <div class="dir-head"><button id="upDir">↑ 上へ</button><span class="path" id="dirPath"></span></div>
+    <ul id="dirList"></ul>
+  </div>
+</dialog>
+
+<dialog id="remakeDialog">
+  <div class="dlg-head"><h3>レシピで作り直す</h3><button class="ghost" data-close>閉じる</button></div>
+  <div class="dlg-body">
+    <div class="field"><label>元のファイル</label><div><b id="rmBase">未選択</b> <button id="rmPickBase" class="ghost">別のファイル…</button></div></div>
+    <div class="field"><label>形式（レシピ）</label><select id="rmRecipe"></select><div class="note steps" id="rmSteps"></div></div>
+    <div class="field"><label>見た目（テーマ）</label><select id="rmTheme"><option value="">指定しない</option></select></div>
+    <div class="field"><label>追加の要望</label><textarea id="rmExtra" placeholder="例: 8 枚以内に。数字は表にまとめる"></textarea></div>
+    <div class="field"><label>保存先</label><span class="out" id="rmOut"></span><div class="note">元のファイルは書き換えません。</div></div>
+  </div>
+  <div class="dlg-foot"><button data-close>キャンセル</button><button id="rmRun" class="primary">作り直す</button></div>
+</dialog>
+
+<dialog id="settingsDialog">
+  <div class="dlg-head"><h3>設定</h3><button class="ghost" data-close>閉じる</button></div>
+  <nav class="tabs" id="settingsTabs">
+    <button data-tab="engine" class="active">エンジンとモデル</button>
+    <button data-tab="skills">スキル</button>
+    <button data-tab="recipes">レシピ</button>
+  </nav>
+  <div class="dlg-body">
+    <div data-panel="engine" id="enginePanel"></div>
+    <div data-panel="skills" id="skillsPanel" hidden></div>
+    <div data-panel="recipes" id="recipesPanel" hidden></div>
+  </div>
+  <div class="dlg-foot"><span id="settingsError" class="msg err" style="flex:1"></span><button data-close>キャンセル</button><button id="settingsSave" class="primary">保存</button></div>
+</dialog>
+<datalist id="installedSkills"></datalist>
+
+<script type="module" src="/js/main.js"></script>
+</body>
+</html>
