@@ -66,6 +66,12 @@ export const session = {
   clear() { localStorage.removeItem("app.session"); },
 };
 
+// 別のウィンドウで見るページを開く。アプリの画面は新しいウィンドウを開けないので、既定のブラウザに頼む
+export function openExternal(url) {
+  if (!state.config?.app) return void window.open(url, "_blank", "noopener");
+  api.post("/external", { url: new URL(url, location.href).href }).catch((e) => emit("note", { text: e.message, error: true }));
+}
+
 // ダイアログの「閉じる」ボタンをまとめて配線する
 export function wireDialogs() {
   for (const btn of document.querySelectorAll("dialog [data-close]")) {

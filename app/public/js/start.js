@@ -7,6 +7,8 @@ import { searchable } from "./combo.js";
 export const STARTERS = [
   { id: "exec-deck", title: "提案スライド", desc: "経営会議・顧客提案向け", draft: "次の内容で提案スライドを作ってください：" },
   { id: "talk-slides", title: "登壇スライド", desc: "勉強会・LT・カンファレンス", draft: "次のテーマで登壇スライドを作ってください：" },
+  { id: "sales-deck", title: "営業資料", desc: "会社紹介・サービス説明", draft: "次の内容で営業資料を作ってください：" },
+  { id: "doc-outline", title: "文書の骨格", desc: "目次と各節の要点から固める", draft: "次の文書の骨格（目次と各節の要点）を作ってください：" },
   { id: "design-doc", title: "提案書・仕様書", desc: "読んで判断してもらう文書", draft: "次の内容で提案書を作ってください：" },
   { id: "explainer-page", title: "説明ページ", desc: "手順書・ガイド・紹介ページ", draft: "次のことを説明するページを作ってください：" },
   { id: "landing-page", title: "LP", desc: "プロダクト・サービスの紹介サイト", draft: "次のプロダクトの LP を作ってください：" },
@@ -54,7 +56,20 @@ async function renderRecent() {
   }
 }
 
+function setMode(mode) {
+  localStorage.setItem("app.startMode", mode);
+  for (const b of document.querySelectorAll(".mode")) {
+    const on = b.dataset.mode === mode;
+    b.classList.toggle("on", on);
+    b.setAttribute("aria-selected", String(on));
+  }
+  $("panelNew").hidden = mode !== "new";
+  $("panelFix").hidden = mode !== "fix";
+}
+
 export function initStart() {
+  for (const b of document.querySelectorAll(".mode")) b.addEventListener("click", () => setMode(b.dataset.mode));
+  setMode(localStorage.getItem("app.startMode") === "fix" ? "fix" : "new");
   searchable($("moreRecipes"));
   $("moreRecipes").addEventListener("change", (e) => {
     const r = state.config.catalog.recipes.find((x) => x.id === e.target.value);

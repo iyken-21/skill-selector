@@ -8,67 +8,117 @@
 <body>
 <header class="topbar">
   <span class="brand">Studio</span>
-  <span class="project" id="project" title="作業フォルダ"></span>
-  <button id="newBtn" class="primary" title="新しいフォルダで作り始める">＋ 新しく作る</button>
-  <button id="openBtn" title="手元の HTML / Markdown / テキストを開く">ファイルを開く</button>
+  <button id="fileBtn" class="ghost file-btn" title="ファイルを切り替える・開く・履歴"><span id="fileName">ファイルなし</span> ▾</button>
+  <span class="spacer"></span>
+  <button id="newBtn" title="新しいフォルダで作り始める">＋ 新しく作る</button>
   <button id="engineBadge" class="ghost engine-badge" title="エンジンとモデルを変える"><span class="dot"></span><span id="engineLabel">…</span></button>
   <button id="settingsBtn" class="ghost" title="設定">設定</button>
+  <div class="menu" id="fileMenu" hidden>
+    <h4 id="project" title="作業フォルダ"></h4>
+    <div id="fmFiles"></div>
+    <hr>
+    <button id="openBtn">ファイルを開く…<small>手元の HTML / Markdown</small></button>
+    <button id="historyBtn">会話の履歴…<small>続きから直す</small></button>
+    <button id="lookBtn">見た目とデザイン…<small>テイストの案・保存</small></button>
+  </div>
 </header>
 
 <main>
   <section id="chat">
     <div id="log"></div>
     <div class="status" id="status" hidden><span class="dot"></span><span id="statusText"></span><span class="elapsed" id="statusTime"></span></div>
-    <div class="chips" id="chips"></div>
     <form class="composer" id="form">
-      <textarea id="input" placeholder="作りたいもの・直したいことを書く"></textarea>
-      <div class="row">
-        <span class="hint">Cmd+Enter で送信</span>
-        <button id="newChat" type="button" class="ghost" title="会話だけをリセット（ファイルは残る）">会話をリセット</button>
-        <button id="send" type="submit" class="primary">送信</button>
+      <div class="box">
+        <span class="picked-chip" id="pickedChip" hidden><span id="pickedName"></span><button id="editPicked" type="button" class="link" title="AI を使わず、プレビューの上で文字を書き換える（ダブルクリックでも同じ）">文字を直す</button><button id="unpick" type="button" title="選択をやめる">×</button></span>
+        <textarea id="input" placeholder="やりたいことを書く。プレビューの一部を押すと、そこだけ直せます"></textarea>
+        <div class="intent" id="intent" hidden></div>
+        <div class="row">
+          <span class="hint"><kbd>⌘</kbd> <kbd>Enter</kbd> で送る</span>
+          <button id="newChat" type="button" class="ghost" title="新しい会話にする（ファイルは残る）">↺</button>
+          <button id="send" type="submit" class="primary">送る</button>
+        </div>
       </div>
     </form>
   </section>
 
   <section id="stage">
     <div class="toolbar" id="toolbar">
-      <select id="files" title="表示するファイル"></select>
-      <button id="pick" title="プレビューの要素をクリックして、そこだけ直す">要素を選んで直す</button>
-      <button id="remakeBtn" title="表示中のファイルを元に、レシピに沿った別のファイルを作る（元のファイルは残す）">レシピで作り直す…</button>
-      <span class="hint" id="pickHint"></span>
+      <span class="view-name" id="viewName"></span>
+      <button class="link" id="backBtn" hidden>← 資料に戻る</button>
       <span class="spacer"></span>
       <div class="segmented" title="表示幅">
         <button id="viewDesktop" class="on">PC</button><button id="viewMobile">スマホ</button>
       </div>
-      <button id="reload" class="ghost" title="再読込">再読込</button>
       <button id="popout" class="ghost" title="別タブで開く">別タブ</button>
+    </div>
+    <div class="taste-bar" id="tasteBar" hidden>
+      <b>テイストの案</b>
+      <div class="segmented" title="元と案を切り替えて見比べる"><button id="tsOriginal">元</button><button id="tsVariant">案</button></div>
+      <span class="ts-check" id="tsCheck"></span>
+      <span class="spacer"></span>
+      <button id="tsDiscard" title="案のファイルを消す。元はそのまま">やめる</button>
+      <button id="tsAdopt" class="primary" title="案で元のファイルを置き換える（あとで元に戻せます）">これにする</button>
     </div>
     <div id="start" hidden>
       <div class="inner">
-        <h1>何を作りますか？</h1>
-        <p class="lead">種類を選ぶと、入力欄に書き出しが入ります。内容を書き足して送ってください。</p>
-        <div class="starters" id="starters"></div>
-        <div class="more">ほかの種類: <select id="moreRecipes"></select></div>
-        <h2>手元のファイルから始める</h2>
-        <div class="from-file">
-          <button id="startOpen">ファイルを選ぶ…</button>
-          <ul class="recent-mini" id="startRecent"><li class="none">最近のファイルを読み込み中…</li></ul>
+        <h1>何をしますか？</h1>
+        <p class="lead">まず、どちらかを選んでください。そのあとは左の入力欄に書くだけで仕上げられます。</p>
+        <div class="modes" role="tablist">
+          <button class="mode on" id="modeNew" role="tab" data-mode="new"><span class="mode-icon">＋</span><span><b>新しく作る</b><small>テーマや内容から、資料をゼロから作ります</small></span></button>
+          <button class="mode" id="modeFix" role="tab" data-mode="fix"><span class="mode-icon">✎</span><span><b>今ある資料を直す</b><small>手元の HTML / Markdown を開いて、整える・作り直す・添削する</small></span></button>
         </div>
+        <section class="mode-panel" id="panelNew">
+          <ol class="flow"><li><b>種類を選ぶ</b></li><li><b>左の入力欄に内容を書き足して送る</b></li><li><b>右に資料が出るので、会話で直していく</b></li></ol>
+          <div class="starters" id="starters"></div>
+          <div class="more">ほかの種類: <select id="moreRecipes"></select></div>
+        </section>
+        <section class="mode-panel" id="panelFix" hidden>
+          <ol class="flow"><li><b>直したいファイルを開く</b></li><li><b>右に表示されたら、やりたいことを左に書く</b></li></ol>
+          <div class="from-file">
+            <button id="startOpen" class="primary">ファイルを選ぶ…</button>
+            <ul class="recent-mini" id="startRecent"><li class="none">最近のファイルを読み込み中…</li></ul>
+          </div>
+          <h2>開いたあとにできること</h2>
+          <dl class="can-do">
+            <div><dt>一部だけ直す</dt><dd>右のプレビューで直したい所を押し、どう変えるか書きます</dd></div>
+            <div><dt>文字を手で直す</dt><dd>プレビューの文字をダブルクリックすると、その場で書き換えられます</dd></div>
+            <div><dt>全体を直す</dt><dd>「もっと短く」のように、そのまま書いて送ります</dd></div>
+            <div><dt>別の形に作り直す</dt><dd>「説明ページに作り直して」と書くと、元のファイルを残して新しく作ります</dd></div>
+            <div><dt>添削してもらう</dt><dd>「添削して」と書くと、立場の違う添削者が読み、直す点をまとめます</dd></div>
+            <div><dt>見た目を試す</dt><dd>「別のテイストを試して」と書くと、文章はそのまま見た目だけ変えた案を作ります</dd></div>
+            <div><dt>元に戻す</dt><dd>返事の下の「元に戻す」で、直す前に戻せます</dd></div>
+          </dl>
+        </section>
       </div>
     </div>
-    <div class="frame-wrap" id="frameWrap" hidden><iframe id="frame" title="プレビュー"></iframe></div>
+    <div class="frame-wrap" id="frameWrap" hidden><iframe id="frame" title="プレビュー"></iframe><div class="peek" id="peek" hidden></div></div>
   </section>
+
+  <aside id="crew" hidden>
+    <div class="crew-head"><b>添削チーム</b><span class="spacer"></span><button id="crewClose" class="ghost">閉じる</button></div>
+    <div class="crew-members" id="crewMembers"></div>
+    <div class="crew-feed" id="crewFeed"></div>
+  </aside>
 </main>
 
 <dialog id="fileDialog">
   <div class="dlg-head"><h3>ファイルを開く</h3><button class="ghost" data-close>閉じる</button></div>
   <div class="dlg-body">
     <h4>最近 Claude Code で作った・直したファイル</h4>
-    <input id="recentFilter" placeholder="名前やフォルダで絞り込み">
+    <input id="recentFilter" placeholder="名前やフォルダで絞り込み（ファイルのパスを貼って開くこともできます）">
     <ul id="recentList"><li class="none">読み込み中…</li></ul>
     <h4>フォルダから選ぶ</h4>
     <div class="dir-head"><button id="upDir">↑ 上へ</button><span class="path" id="dirPath"></span></div>
     <ul id="dirList"></ul>
+  </div>
+</dialog>
+
+<dialog id="historyDialog">
+  <div class="dlg-head"><h3>履歴</h3><button class="ghost" data-close>閉じる</button></div>
+  <div class="dlg-body">
+    <p class="note">直近の会話です。選ぶと、その会話のフォルダとファイルに戻り、続きから頼めます。</p>
+    <input id="historyFilter" placeholder="依頼の内容・ファイル名・フォルダで絞り込み">
+    <ul id="historyList"></ul>
   </div>
 </dialog>
 
@@ -82,6 +132,66 @@
     <div class="field"><label>保存先</label><span class="out" id="rmOut"></span><div class="note">元のファイルは書き換えません。</div></div>
   </div>
   <div class="dlg-foot"><button data-close>キャンセル</button><button id="rmRun" class="primary">作り直す</button></div>
+</dialog>
+
+<dialog id="lookDialog">
+  <div class="dlg-head"><h3>見た目</h3><button class="ghost" data-close>閉じる</button></div>
+  <div class="dlg-body">
+    <p class="lk-target">表示中のファイル <b id="lkFile">未選択</b></p>
+    <p class="note" id="lkNotHtml" hidden>HTML のファイルを表示すると、テイストを試したりデザインとして保存したりできます。</p>
+    <h4>別のテイストを試す</h4>
+    <div class="field"><label>テイスト</label><select id="lkStyle"></select></div>
+    <div class="field"><label>追加の要望</label><textarea id="lkExtra" placeholder="例: もっと落ち着いた色に。見出しを大きく"></textarea></div>
+    <div class="field"><label>案の保存先</label><span class="out" id="lkOut">—</span><div class="note">元のファイルは書き換えません。文章は変えずに見た目だけを変えた案を作り、元と見比べてから採るか決められます。</div></div>
+    <div class="lk-actions"><button id="lkTry" class="primary">案を作る</button></div>
+    <h4>この見た目をデザインとして保存</h4>
+    <div class="field"><label>名前</label><input id="lkName" maxlength="40" placeholder="例: 紺の提案書"><div class="note">保存したデザインは、新しく作るときに見た目の手本として使います（入力欄の下の「変える」で切り替えられます）。</div></div>
+    <div class="lk-actions"><button id="lkSave">保存</button></div>
+    <h4>保存したデザイン</h4>
+    <ul id="lkList"></ul>
+  </div>
+</dialog>
+
+<dialog id="reviewDialog">
+  <div class="dlg-head"><h3>添削</h3><button class="ghost" data-close>閉じる</button></div>
+  <div class="dlg-body">
+    <p class="rv-target">添削するファイル <b id="rvFile">未選択</b></p>
+    <section class="rv-step">
+      <div class="rv-step-head">
+        <span class="rv-num">1</span><h4>誰に読んでもらうか選ぶ</h4>
+        <span class="rv-tpl" title="添削者をファイルにして、ほかの人と分け合えます">テンプレート<button id="rvExport" class="link" type="button">すべて書き出す</button><button id="rvImport" class="link" type="button">読み込む</button></span>
+        <input id="rvImportFile" type="file" accept=".json,application/json" hidden>
+      </div>
+      <p class="rv-hint">カードを押すと選べます。選んだ人がそれぞれ別のエージェントとして同時に読みます。人物像は右上の鉛筆で変えられます。</p>
+      <div id="rvShareMsg" role="status"></div>
+      <div id="rvReviewers"></div>
+    </section>
+    <section class="rv-step">
+      <div class="rv-step-head"><span class="rv-num">2</span><h4>資料の前提を伝える</h4><span class="rv-opt">任意</span></div>
+      <p class="rv-hint">誰に、何のために見せる資料かを書くと、指摘が具体的になります。</p>
+      <textarea id="rvContext" placeholder="例: 来週の役員会で、新規事業の予算 3,000 万円の承認をもらうための資料"></textarea>
+    </section>
+    <section class="rv-step">
+      <div class="rv-step-head"><span class="rv-num">3</span><h4>作るものを決めて始める</h4></div>
+      <p class="rv-hint">資料は書き換えず、指摘のまとめを <span class="out" id="rvOut"></span> に保存します。まとめを読んでから「このまとめで直す」を押すと、資料に反映できます。</p>
+      <label class="rv-qa"><input type="checkbox" id="rvQa"><span><b>想定問答集も作る</b><small>添削者それぞれが発表のあとに聞きそうな質問を出し、答え方と、準備が要る点をまとめます。保存先: <span class="out" id="rvQaOut"></span>。中身を問う質問を増やすなら「内容の専門家」も選んでください。</small></span></label>
+    </section>
+  </div>
+  <div class="dlg-foot"><span class="rv-why" id="rvWhy"></span><span class="spacer"></span><button data-close>キャンセル</button><button id="rvRun" class="primary">添削する</button></div>
+</dialog>
+
+<dialog id="reviewerDialog">
+  <div class="dlg-head"><h3 id="rdTitle">添削者を編集</h3><button class="ghost" data-close>閉じる</button></div>
+  <div class="dlg-body">
+    <div class="field"><label>名前</label><input id="rdLabel" maxlength="30" placeholder="例: CFO"></div>
+    <div class="field top"><label>人物像</label><textarea id="rdPersona" maxlength="600" placeholder="例: 数字に厳しい財務責任者。費用の根拠が曖昧だとすぐ突っ込む"></textarea></div>
+    <div class="note">この人物になりきって読み、吹き出しや指摘もこの口調で書きます。</div>
+    <div class="field top"><label>見るところ</label><textarea id="rdFocus" maxlength="600" placeholder="例: 費用対効果、投資の回収時期、前提の数字が妥当か"></textarea></div>
+    <div class="note">この人が資料のどこを確かめ、何を指摘するか。具体的に書くほど指摘が鋭くなります。</div>
+    <div class="field"><label></label><label class="check"><input type="checkbox" id="rdDefault"> 初めて添削する資料では最初から選ぶ</label></div>
+    <div class="err" id="rdError"></div>
+  </div>
+  <div class="dlg-foot"><button id="rdRemove" class="danger-text">削除</button><button id="rdExport" class="ghost">書き出す</button><span class="spacer"></span><button data-close>キャンセル</button><button id="rdSave" class="primary">保存</button></div>
 </dialog>
 
 <dialog id="settingsDialog">

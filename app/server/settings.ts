@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { ENGINE_IDS, type EngineId } from "./engines/index.ts";
 import { DATA_DIR } from "./paths.ts";
+import type { Reviewer } from "./catalog.ts";
 
 export interface EngineChoice {
   model: string; // 空なら各エンジンの既定
@@ -13,6 +14,7 @@ export interface Settings {
   engines: Record<EngineId, EngineChoice>;
   skills: { disabled: string[]; extra: string[]; always: string[] }; // 外すもの・足すもの・どの依頼でも使うもの
   recipes: Record<string, string[]>; // レシピの steps を差し替えたもの（id → スキル名）
+  reviewers: Reviewer[]; // 自分で足した添削者と、同梱の添削者を書き換えたもの（同じ id なら差し替え）
 }
 
 const FILE = process.env.STUDIO_SETTINGS ?? join(DATA_DIR, "settings.json");
@@ -22,11 +24,14 @@ export const DEFAULT_SETTINGS: Settings = {
   engines: { claude: { model: "", effort: "" }, codex: { model: "", effort: "" } },
   skills: { disabled: [], extra: [], always: ["yomiyasu"] },
   recipes: {},
+  reviewers: [],
 };
 
 const NAME = /^[\w.:\-\[\]()=]{1,100}$/; // モデル名・スキル名
 const EFFORT = /^[a-z]{0,10}$/;
 const MAX_LIST = 3000;
+const REVIEWER_ID = /^[a-z0-9][a-z0-9-]{0,39}$/;
+const MAX_REVIEWERS = 50;
 
 const isObj = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
 
@@ -35,6 +40,30 @@ function names(v: unknown, field: string): string[] {
     throw new Error(`${field} の形式が正しくありません`);
   }
   return [...new Set(v as string[])];
+}
+
+function text(v: unknown, field: string, max: number, required: boolean): string {
+  const s = typeof v === "string" ? v.trim() : "";
+  if ((required && !s) || s.length > max) throw new Error(`${field}は${required ? "1〜" : ""}${max} 文字で書いてください`);
+  return s;
+}
+
+function parseReviewers(v: unknown): Reviewer[] {
+  if (!Array.isArray(v) || v.length > MAX_REVIEWERS) throw new Error("添削者の形式が正しくありません");
+  const seen = new Set<string>();
+  return v.map((r) => {
+    if (!isObj(r) || typeof r.id !== "string" || !REVIEWER_ID.test(r.id) || seen.has(r.id)) throw new Error("添削者の id が正しくありません");
+    seen.add(r.id);
+    const persona = text(r.persona, "人物像", 600, false);
+    return {
+      id: r.id,
+      label: text(r.label, "添削者の名前", 30, true),
+      focus: text(r.focus, "見るところ", 600, true),
+      ...(persona ? { persona } : {}),
+      default: r.default === true,
+      ...(r.skills !== undefined ? { skills: names(r.skills, "添削者のスキル") } : {}),
+    };
+  });
 }
 
 // 画面から届いた設定を検査して、正しい形の新しいオブジェクトにする
@@ -69,6 +98,7 @@ export function parseSettings(input: unknown, recipeIds: string[]): Settings {
       always: names(skillsIn.always ?? DEFAULT_SETTINGS.skills.always, "いつも使うスキル"),
     },
     recipes,
+    reviewers: parseReviewers(input.reviewers ?? []),
   };
 }
 

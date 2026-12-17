@@ -1,11 +1,11 @@
-import { $, el, state, emit, session, skillPlan, addRecipeOptions } from "./core.js";
-import { currentFile, expectFile } from "./preview.js";
+import { $, el, api, state, emit, session } from "./core.js";
+import { currentFile, expectFile, loadFile, previewKey, refreshFiles } from "./preview.js";
 import { renderMarkdown } from "./markdown.js";
-import { searchable } from "./combo.js";
+import { clearCrew, crewEvent, finishCrew, openCrew, restoreCrew, saveCrew, savedCrew, startCrew } from "./crew.js";
+import { renderComposer, submit } from "./intent.js";
 
 const log = $("log");
 const input = $("input");
-const DEFAULT_PLACEHOLDER = input.placeholder;
 
 function add(cls, text) {
   const n = el("div", "msg " + cls, text);
@@ -15,74 +15,196 @@ function add(cls, text) {
 }
 export const note = (text, isError) => add(isError ? "meta err" : "meta", text);
 
+// 返答の中のファイル名（`a.html` など）のうち、作業フォルダにあるものを開けるリンクにする
+async function linkFiles() {
+  const files = await refreshFiles();
+  for (const code of log.querySelectorAll(".md code:not(.file-link)")) {
+    const name = code.textContent.trim();
+    const file = files.find((f) => f === name || f.endsWith("/" + name));
+    if (file) { code.classList.add("file-link"); code.dataset.file = file; code.title = "プレビューで開く"; }
+  }
+}
+log.addEventListener("click", (e) => {
+  const file = e.target.closest?.(".file-link")?.dataset.file;
+  if (file) loadFile(file);
+  const fix = e.target.closest?.(".fix-review")?.dataset;
+  if (fix) fixFromReview(fix.file, fix.review);
+  if (e.target.closest?.(".show-crew")) openCrew();
+  const undo = e.target.closest?.(".undo");
+  if (undo && !undo.disabled) undoClick(undo);
+  const say = e.target.closest?.("[data-say]")?.dataset.say;
+  if (say) {
+    input.value = say;
+    renderComposer();
+    input.focus();
+  }
+});
+
+// 停止すると記録の知らせは届かないので、サーバーが残した記録を少し待ってから探す
+async function offerUndoAfterStop(since) {
+  await new Promise((r) => setTimeout(r, 1500));
+  try {
+    const r = await api.get(`/undo/latest?since=${since}`);
+    if (r.id) addUndo(r.id, r.files);
+  } catch (e) {
+    note(`元に戻すための記録を確かめられませんでした: ${e.message}`, true);
+  }
+}
+
+// AI やテイストの操作で書き換わったファイルを、その前に戻すボタン（押したあとは「やり直す」になる）。
+// 続けてよく頼むこと（押すと入力欄に入る）も並べる
+export function addUndo(id, files, next = []) {
+  const b = el("button", "undo", "元に戻す");
+  b.dataset.undo = id;
+  b.title = `元に戻すファイル: ${files.join("、")}`;
+  const row = add("actions", "");
+  row.append(b);
+  for (const [label, say] of next) {
+    const n = el("button", "next", label);
+    n.dataset.say = say;
+    row.append(n);
+  }
+  saveLog();
+}
+
+function nextSteps({ remake, review, taste }) {
+  if (review || taste || !/\.html?$/i.test(currentFile())) return [];
+  return remake ? [["添削する", "添削して"]] : [["添削する", "添削して"], ["テイストを試す", "別のテイストを試して"]];
+}
+
+async function undoClick(b) {
+  if (state.running) return note("応答中は元に戻せません", true);
+  const redo = b.classList.contains("redo");
+  b.disabled = true;
+  try {
+    const r = await api.post("/undo", { id: b.dataset.undo });
+    note(redo ? "やり直しました" : "元に戻しました");
+    if (r.id) {
+      b.dataset.undo = r.id;
+      b.textContent = redo ? "元に戻す" : "やり直す";
+      b.classList.toggle("redo", !redo);
+      b.disabled = false;
+    } else b.textContent = "戻すものがありません";
+    emit("restored");
+  } catch (err) {
+    note(err.message, true);
+    b.disabled = false;
+  }
+  saveLog();
+}
+
+// 添削のまとめを元のファイルに反映する依頼を、入力欄に書き出す（反映する番号は書き換えられる）
+export function fixFromReview(file, review) {
+  loadFile(file);
+  setDraft(`\`${review}\` の「直す点」を \`${file}\` に反映してください（同じファイルに保存）。反映する番号：すべて`);
+}
+
+// 添削で作った想定問答集・解説シートを開くボタン（file-link のクリックでプレビューに開く）
+export function outputButtons(review) {
+  return [[review.qaOutput, "想定問答集を開く"], [review.sheetOutput, "解説シートを開く"]]
+    .filter(([file]) => file)
+    .map(([file, label]) => {
+      const b = el("button", "file-link", label);
+      b.dataset.file = file;
+      return b;
+    });
+}
+
+// 添削が終わったら、様子を見るボタンと直すボタンを出す（会話の保存に残るよう、動きは data 属性で持つ）
+function addFixButton(review) {
+  const b = el("button", "fix-review", "このまとめで直す");
+  Object.assign(b.dataset, { file: review.file, review: review.output });
+  b.title = "まとめの指摘を元のファイルに反映する依頼を、入力欄に書き出す";
+  add("actions", "").append(el("button", "show-crew", "添削の様子を見る"), ...outputButtons(review), b);
+}
+
 function showGuide() {
   const g = el("div", "guide");
   g.innerHTML = `<h2>使い方</h2><ol>
-    <li>右の「何を作りますか？」から種類を選ぶか、ここに作りたいものを書いて送る</li>
-    <li>開いたファイルを整えるときは、入力欄の上でレシピを選んで送る</li>
-    <li>一部だけ直すときは「要素を選んで直す」でクリックしてから、どう変えるか書く</li>
-    <li>元のファイルを残して別の形にしたいときは「レシピで作り直す…」</li></ol>`;
+    <li><b>始め方を選ぶ</b><span>右で「新しく作る」か「今ある資料を直す」を選びます</span></li>
+    <li><b>下の入力欄に書く</b><span>作りたいもの・直したいことを書いて送ります</span></li>
+    <li><b>見ながら直す</b><span>右のプレビューで気になる所を押すと、そこだけ直せます</span></li></ol>
+    <p>添削・作り直し・テイストの案も、「添削して」のように書くだけで頼めます。ファイルの切り替えと会話の履歴は、上のファイル名から開きます。</p>`;
   log.appendChild(g);
+}
+
+// 会話の表示をブラウザに残し、リロードしても続きと一緒に戻せるようにする。
+// 入りきらないときは古いやりとりから捨てる
+const LOG_KEY = "app.chatlog";
+function saveLog() {
+  const nodes = [...log.children].filter((n) => !n.matches(".guide, .resume"));
+  while (nodes.length) {
+    try {
+      localStorage.setItem(LOG_KEY, nodes.map((n) => n.outerHTML).join(""));
+      return;
+    } catch {
+      nodes.shift();
+    }
+  }
+  localStorage.removeItem(LOG_KEY);
+}
+function restoreLog(html = localStorage.getItem(LOG_KEY)) {
+  if (!html) return;
+  log.innerHTML = html;
+  log.scrollTop = log.scrollHeight;
+  linkFiles();
+}
+
+// 会話の履歴: やりとりが終わるたびに、画面の記録と一緒にサーバーへ残す。
+// エンジンの会話 ID は続けると変わることがあるので、履歴には自前の ID を振る
+const HISTORY_KEY = "app.historyId";
+export const historyId = () => localStorage.getItem(HISTORY_KEY);
+const TITLE_MAX = 60;
+
+export async function saveHistory() {
+  const { engine, id } = session.get();
+  if (!id) return;
+  let hid = historyId();
+  if (!hid) {
+    hid = crypto.randomUUID();
+    localStorage.setItem(HISTORY_KEY, hid);
+  }
+  const first = log.querySelector(".msg.user")?.textContent.split("\n")[0].trim() ?? "";
+  try {
+    await api.put("/history", {
+      id: hid, engine, sessionId: id, title: first.slice(0, TITLE_MAX), workDir: state.workDir, file: currentFile(),
+      log: localStorage.getItem(LOG_KEY) ?? "", crew: savedCrew(),
+    });
+  } catch (e) {
+    note(`会話を履歴に残せませんでした: ${e.message}`, true);
+  }
+}
+
+// 履歴から選んだ会話を、続きから頼める状態に戻す（作業フォルダは呼ぶ側で戻しておく）
+export function resumeConversation(entry) {
+  clearCrew();
+  session.set(entry.engine, entry.sessionId);
+  localStorage.setItem(HISTORY_KEY, entry.id);
+  log.innerHTML = "";
+  restoreLog(entry.log);
+  restoreCrew(entry.crew);
+  saveLog();
+  saveCrew();
+  note(`「${entry.title}」の続きです。このまま頼むと、続きから直せます`).classList.add("resume");
 }
 
 export function resetConversation(message) {
   session.clear();
+  localStorage.removeItem(HISTORY_KEY);
+  localStorage.removeItem(LOG_KEY);
+  clearCrew();
   log.innerHTML = "";
   if (message) note(message);
   else showGuide();
 }
 
-// 入力欄の上に出す「選択中の要素」の札と、レシピの行
-export function renderChips() {
-  const box = $("chips");
-  box.innerHTML = "";
-  const chip = (label, onClear) => {
-    const c = el("div", "chip");
-    c.append(el("span", "", label));
-    const x = el("button", "", "×");
-    x.type = "button";
-    x.title = "外す";
-    x.onclick = onClear;
-    c.append(x);
-    box.append(c);
-  };
-  if (state.selection) chip(`選択: ${state.selection.selector}`, () => { state.selection = null; renderChips(); });
-  if (state.config) box.append(planLine());
-}
-
-// 入力欄の上で、レシピを選び、この依頼で使うスキルを見せる
-function planLine() {
-  const { recipes, always } = state.config.catalog;
-  const line = el("div", "plan");
-  const pick = el("select");
-  pick.add(new Option("レシピなし", ""));
-  addRecipeOptions(pick, recipes);
-  pick.value = state.recipe?.id ?? "";
-  pick.title = "選んだレシピの手順で作る・直す";
-  pick.onchange = () => {
-    const r = recipes.find((x) => x.id === pick.value);
-    state.recipe = r ? { id: r.id, label: r.label } : null;
-    renderChips();
-  };
-  line.append(pick);
-  searchable(pick);
-  const { recipe, skills } = skillPlan(state.recipe?.id);
-  const fix = Boolean(recipe) && /\.html?$/i.test(currentFile());
-  input.placeholder = fix ? "要望がなければ空のまま送信。このレシピの手順で整えます" : recipe ? "作りたいものを書く" : DEFAULT_PLACEHOLDER;
-  const text = el("div", "plan-skills");
-  if (recipe) {
-    text.append(fix ? "表示中のファイルをこの順で直します: " : "使うスキル: ");
-    skills.forEach((s, i) => {
-      if (i) text.append(" → ");
-      text.append(el("code", "", s));
-    });
-  } else {
-    text.append(`使ってよいスキル ${skills.length} 個からエージェントが選びます`);
-    if (always.length) text.append(`（いつも使う: ${always.join("、")}）`);
-  }
-  text.title = "設定の「スキル」「レシピ」で変えられます";
-  line.append(text);
-  return line;
+// この依頼で見た目の手本にするデザイン。表示中の HTML を直すだけの依頼には使わない
+function designFor({ remake, taste }) {
+  if (taste) return taste.design;
+  const cur = state.designs?.current;
+  if (!cur) return undefined;
+  if (remake) return remake.theme ? undefined : cur;
+  return state.recipe || !/\.html?$/i.test(currentFile()) ? cur : undefined;
 }
 
 // 入力欄の上の状態バー: 考え中・作業中・回答中と経過時間
@@ -151,29 +273,42 @@ function handle(ev, ctx) {
     }
     addWork(ctx, el("div", "work-tool", `${ev.name} ${ev.detail}`));
     status.set("working", `作業中: ${ev.name} ${ev.detail}`);
+  } else if (ev.type === "checkpoint") {
+    ctx.checkpoint = ev;
   } else if (ev.type === "notice") {
     note(ev.message);
   } else if (ev.type === "done") {
     if (ev.sessionId) session.set(ctx.engine, ev.sessionId);
-    const cost = typeof ev.costUsd === "number" ? ` · $${ev.costUsd.toFixed(3)}` : "";
+    const usd = typeof ev.costUsd === "number" ? `$${ev.costUsd.toFixed(3)}` : "";
+    const cost = !usd ? "" : ev.subscription ? ` · サブスク内（API 換算 ${usd}）` : ` · API 従量課金 ${usd}`;
     note(`${ev.error ?? "完了"}${cost}`, ev.isError);
+    ctx.failed = ev.isError;
+    linkFiles();
   } else if (ev.type === "error") {
+    ctx.failed = true;
     note(ev.message, true);
+  } else if (ev.type.startsWith("agent")) {
+    if (ctx.review) crewEvent(ev);
   }
 }
 
 // 依頼を送り、返ってくる行（NDJSON）を順に表示する
-export async function send({ message = "", remake, openWhenReady } = {}) {
+export async function send({ message = "", remake, review, taste, openWhenReady } = {}) {
   if (state.running) return;
-  const summary = remake ? `作り直し: ${remake.base} → ${remake.recipeLabel}${remake.theme ? " / " + remake.theme : ""}` : message || "（このレシピの手順で整える）";
-  const tags = [state.recipe && `レシピ: ${state.recipe.label}`, state.selection && `選択: ${state.selection.selector}`].filter(Boolean);
+  const summary = taste ? `テイストを試す: ${taste.file}（${taste.label}）${taste.extra ? "\n要望: " + taste.extra : ""}`
+    : remake ? `作り直し: ${remake.base} → ${remake.recipeLabel}${remake.theme ? " / " + remake.theme : ""}`
+    : review ? `添削${review.qa ? "と想定問答集" : ""}: ${review.file}（${review.labels.join("・")}）${review.context ? "\n前提: " + review.context : ""}`
+    : message || "（このレシピの手順で整える）";
+  const tags = [state.recipe && `レシピ: ${state.recipe.label}`, state.selection && `選択: ${state.selection.label ?? state.selection.selector}`].filter(Boolean);
   add("user", summary + (tags.length ? `\n[${tags.join(" / ")}]` : ""));
   if (openWhenReady) expectFile(openWhenReady);
   const { engine, id } = session.get();
   state.running = new AbortController();
   $("send").textContent = "停止";
   status.start("依頼を送りました");
-  const ctx = { engine, current: null };
+  const ctx = { engine, current: null, review };
+  const startedAt = Date.now();
+  if (review) startCrew(review);
   try {
     const res = await fetch("/chat", {
       method: "POST",
@@ -184,8 +319,11 @@ export async function send({ message = "", remake, openWhenReady } = {}) {
         engine,
         file: currentFile() || undefined,
         selection: state.selection ?? undefined,
-        recipe: state.recipe?.id,
+        recipe: taste ? undefined : state.recipe?.id,
         remake: remake && { base: remake.base, recipe: remake.recipe, theme: remake.theme, extra: remake.extra },
+        review: review && { file: review.file, reviewers: review.reviewers, context: review.context, qa: review.qa },
+        taste: taste && { file: taste.file, theme: taste.theme, extra: taste.extra },
+        design: designFor({ remake, taste }),
       }),
       signal: state.running.signal,
     });
@@ -200,16 +338,26 @@ export async function send({ message = "", remake, openWhenReady } = {}) {
       buf = lines.pop();
       for (const line of lines) if (line) handle(JSON.parse(line), ctx);
     }
+    if (review && !ctx.failed) addFixButton(review);
   } catch (e) {
-    if (e.name === "AbortError") note("停止しました");
+    ctx.failed = true;
+    if (e.name === "AbortError") {
+      note("停止しました");
+      offerUndoAfterStop(startedAt);
+    }
     else note(e.message || String(e), true);
   } finally {
     state.running = null;
     status.stop();
-    $("send").textContent = "送信";
+    $("send").textContent = "送る";
     state.selection = null;
     state.recipe = null;
-    renderChips();
+    emit("selection");
+    renderComposer();
+    if (ctx.checkpoint) addUndo(ctx.checkpoint.id, ctx.checkpoint.files, ctx.failed ? [] : nextSteps({ remake, review, taste }));
+    if (review) finishCrew({ summary: ctx.current ? ctx.raw : "", failed: ctx.failed, review });
+    saveLog();
+    saveHistory();
     emit("chat:done");
   }
 }
@@ -217,8 +365,11 @@ export async function send({ message = "", remake, openWhenReady } = {}) {
 export function setDraft(text, recipe) {
   state.recipe = recipe ?? null;
   input.value = text;
-  renderChips();
+  renderComposer();
   input.focus();
+  $("form").classList.remove("flash");
+  void $("form").offsetWidth;
+  $("form").classList.add("flash");
   input.setSelectionRange(input.value.indexOf("：") + 1 || input.value.length, input.value.indexOf("：") + 1 || input.value.length);
 }
 
@@ -228,13 +379,19 @@ export function initChat() {
     if (state.running) return state.running.abort();
     const text = input.value.trim();
     if (!text && !state.recipe) return;
+    if (!submit(text)) return;
     input.value = "";
-    send({ message: text });
+    renderComposer();
   });
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("form").requestSubmit();
+    else if (!input.value && previewKey(e)) e.preventDefault();
   });
   $("newChat").addEventListener("click", () => resetConversation("新しい会話を始めます（ファイルはそのまま）"));
-  if (session.get().id) note("前回の会話の続きです（「会話をリセット」で最初から）");
-  else showGuide();
+  if (session.get().id) {
+    restoreLog();
+    restoreCrew();
+    note("前回の会話の続きです（↺ で新しい会話）").classList.add("resume");
+  } else showGuide();
+  window.addEventListener("pagehide", () => { if (session.get().id) { saveLog(); saveCrew(); } }); // 応答の途中でリロードしたときも、そこまでを残す
 }

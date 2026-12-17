@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync, existsSync } from "node:fs";
+import { mkdirSync, mkdtempSync, writeFileSync, existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { APP_PLUGIN_DIR, installFromGithub, localSkills, parseGithubUrl, removeAppSkill, skillFile } from "./skills.ts";
+import { APP_PLUGIN_DIR, installFromGithub, localSkills, parseGithubUrl, removeAppSkill, seedBundledSkills, skillFile, skillUpdate } from "./skills.ts";
 
 describe("parseGithubUrl", () => {
   test("リポジトリのルート", () => {
@@ -59,5 +59,42 @@ describe("installFromGithub", () => {
   test("アプリで入れていないスキルは外せない", () => {
     expect(() => removeAppSkill("yomiyasu")).toThrow();
     expect(() => removeAppSkill("studio:../x")).toThrow();
+  });
+});
+
+describe("同梱スキル", () => {
+  test("初回だけ入れ、外したものは次から戻さない", () => {
+    const from = mkdtempSync(join(tmpdir(), "bundled-"));
+    mkdirSync(join(from, "gamma"));
+    writeFileSync(join(from, "gamma", "SKILL.md"), "---\nname: gamma\ndescription: gamma のテスト\n---\n本文\n");
+    writeFileSync(join(from, "sources.json"), JSON.stringify({ gamma: { url: "https://github.com/acme/gamma" } }));
+    expect(seedBundledSkills(from)).toEqual(["gamma"]);
+    expect(localSkills().find((x) => x.name === "studio:gamma")?.url).toBe("https://github.com/acme/gamma");
+    removeAppSkill("studio:gamma");
+    expect(seedBundledSkills(from)).toEqual([]);
+    expect(localSkills().some((x) => x.name === "studio:gamma")).toBe(false);
+  });
+});
+
+describe("スキルの更新", () => {
+  test("GitHub の中身が変わると update、入れ直すと latest になる", async () => {
+    const repo = await fixtureRepo();
+    const url = "https://github.com/acme/skills/tree/main/skills/alpha";
+    await installFromGithub(url, repo);
+    expect(await skillUpdate("alpha", url, repo)).toBe("latest");
+    writeFileSync(join(repo, "skills/alpha/SKILL.md"), "---\nname: alpha\ndescription: 新しい説明\n---\n本文\n");
+    await git(repo, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qam", "update");
+    expect(await skillUpdate("alpha", url, repo)).toBe("update");
+    const mine = join(APP_PLUGIN_DIR, "skills/alpha/brand.md");
+    writeFileSync(mine, "手元の設定\n");
+    expect(await skillUpdate("alpha", url, repo)).toBe("update");
+    await installFromGithub(url, repo);
+    expect(readFileSync(mine, "utf8")).toBe("手元の設定\n");
+    expect(await skillUpdate("alpha", url, repo)).toBe("latest");
+    expect(localSkills().find((s) => s.name === "studio:alpha")?.description).toBe("新しい説明");
+    removeAppSkill("studio:alpha");
+  });
+  test("取れないときは error", async () => {
+    expect(await skillUpdate("alpha", "https://github.com/acme/skills/tree/main/skills/alpha", "/nonexistent/repo")).toBe("error");
   });
 });

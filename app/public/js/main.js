@@ -1,10 +1,15 @@
 import { $, state, api, on, tildePath, wireDialogs } from "./core.js";
-import { initChat, note, renderChips, resetConversation } from "./chat.js";
+import { initChat, note, resetConversation } from "./chat.js";
+import { initIntent, renderComposer } from "./intent.js";
 import { initPreview, loadFile, refreshFiles } from "./preview.js";
 import { initFiles } from "./files.js";
 import { fillRemakeOptions, initRemake } from "./remake.js";
+import { fillReviewers, initReview } from "./review.js";
+import { initCrew } from "./crew.js";
 import { engineSummary, initSettings, loadEngines } from "./settings.js";
 import { initStart, renderStart } from "./start.js";
+import { initHistory } from "./history.js";
+import { initLook } from "./look.js";
 
 function setWorkDir(dir) {
   state.workDir = dir;
@@ -43,9 +48,10 @@ function renderBadge() {
 }
 
 on("note", ({ text, error }) => note(text, error));
-on("config", () => { renderBadge(); renderStart(); fillRemakeOptions(); renderChips(); });
+on("config", () => { renderBadge(); renderStart(); fillRemakeOptions(); fillReviewers(); });
 on("engines", renderBadge);
-on("file", renderChips);
+on("designs", renderComposer);
+on("file", renderComposer);
 on("workspace", async ({ workDir, file }) => {
   // 会話は作業フォルダごとに保存されるので、フォルダが変わったら新しい会話にする
   if (workDir !== state.workDir) resetConversation(`作業フォルダ: ${tildePath(workDir)}`);
@@ -62,7 +68,7 @@ $("newBtn").addEventListener("click", async () => {
   setWorkDir(workDir);
   setBase("");
   state.selection = null;
-  renderChips();
+  renderComposer();
   resetConversation();
   localStorage.removeItem("app.file");
   await refreshFiles();
@@ -74,14 +80,20 @@ async function main() {
   setWorkDir(state.config.workDir);
   await restoreBase();
   initChat();
+  initIntent();
   initFiles();
   initRemake();
+  initReview();
+  initCrew();
   initSettings();
   initStart();
+  initHistory();
+  await initLook();
   fillRemakeOptions();
+  fillReviewers();
   renderBadge();
-  renderChips();
-  await initPreview({ picked: () => { renderChips(); $("input").focus(); } });
+  renderComposer();
+  await initPreview({ picked: () => { renderComposer(); $("input").focus(); } });
   loadEngines(false).catch((e) => note(`エンジンの状態を調べられませんでした: ${e.message}`, true));
 }
 

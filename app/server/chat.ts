@@ -1,8 +1,10 @@
 import { ENGINES, type EngineEvent } from "./engines/index.ts";
 import { resolveCatalog, recipeIds, type ResolvedCatalog } from "./catalog.ts";
-import { buildPrompt, skillsFor, systemAppend, type ChatInput } from "./prompt.ts";
+import { buildPrompt, reviewAgents, skillsFor, systemAppend, type ChatInput } from "./prompt.ts";
 import { loadSettings } from "./settings.ts";
 import { getWorkDir } from "./workspace.ts";
+import { designs } from "./designs.ts";
+import { checkpoint, snapshot } from "./versions.ts";
 
 const SESSION_ID = /^[\w-]{1,100}$/;
 
@@ -11,7 +13,7 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 
 // 画面から届いた依頼を検査する
-export function parseChat(body: unknown, c: ResolvedCatalog): { input: ChatInput; engine?: string; sessionId?: string } {
+export function parseChat(body: unknown, c: ResolvedCatalog): { input: ChatInput; engine?: string; sessionId?: string; design?: string } {
   const b = obj(body);
   if (!b) throw new Error("依頼の形式が正しくありません");
   const message = str(b.message ?? "", 20_000);
@@ -32,9 +34,25 @@ export function parseChat(body: unknown, c: ResolvedCatalog): { input: ChatInput
     if (theme && !c.themes.some((t) => t.id === theme)) throw new Error("テーマの指定が正しくありません");
     input.remake = { base, recipe: rm.recipe as string, theme: theme || undefined, extra: str(rm.extra, 2_000) };
   }
-  if (!input.message && !input.remake && !input.recipe) throw new Error("依頼を書いてください");
+  const rv = obj(b.review);
+  if (rv) {
+    const file = str(rv.file, 500);
+    const ids = Array.isArray(rv.reviewers) ? rv.reviewers : [];
+    const known = (id: unknown) => typeof id === "string" && c.reviewers.some((v) => v.id === id);
+    if (!file || !ids.length || !ids.every(known)) throw new Error("添削の指定が正しくありません");
+    input.review = { file, reviewers: [...new Set(ids as string[])], context: str(rv.context, 2_000)?.trim() || undefined, qa: rv.qa === true || undefined };
+  }
+  const ts = obj(b.taste);
+  if (ts) {
+    const file = str(ts.file, 500);
+    const theme = str(ts.theme ?? "", 50);
+    if (!file || !/\.html?$/i.test(file)) throw new Error("テイストを試すファイルは HTML を選んでください");
+    if (theme && !c.themes.some((t) => t.id === theme)) throw new Error("テーマの指定が正しくありません");
+    input.taste = { file, theme: theme || undefined, extra: str(ts.extra, 2_000)?.trim() || undefined };
+  }
+  if (!input.message && !input.remake && !input.recipe && !input.review && !input.taste) throw new Error("依頼を書いてください");
   const sessionId = typeof b.sessionId === "string" && SESSION_ID.test(b.sessionId) ? b.sessionId : undefined;
-  return { input, engine: str(b.engine, 20), sessionId };
+  return { input, engine: str(b.engine, 20), sessionId, design: str(b.design, 40) || undefined };
 }
 
 export async function chat(req: Request, body: unknown): Promise<Response> {
@@ -46,6 +64,11 @@ export async function chat(req: Request, body: unknown): Promise<Response> {
   } catch (e) {
     return new Response(e instanceof Error ? e.message : String(e), { status: 400 });
   }
+  if (parsed.design) {
+    const d = designs.get(parsed.design);
+    if (!d) return new Response("そのデザインは見つかりません。デザインを選び直してください", { status: 400 });
+    parsed.input.design = { name: d.name, css: d.css, links: d.links };
+  }
   const engine = ENGINES[settings.engine];
   const choice = settings.engines[settings.engine];
   // 会話はエンジンごとに別物なので、切り替わっていたら新しい会話にする
@@ -55,24 +78,36 @@ export async function chat(req: Request, body: unknown): Promise<Response> {
 
   const stream = new ReadableStream({
     async start(controller) {
-      const send = (ev: EngineEvent | { type: "engine"; id: string; label: string }) =>
-        controller.enqueue(new TextEncoder().encode(JSON.stringify(ev) + "\n"));
+      const send = (ev: EngineEvent | { type: "engine"; id: string; label: string } | { type: "checkpoint"; id: string; files: string[] }) =>
+{
+        try { controller.enqueue(new TextEncoder().encode(JSON.stringify(ev) + "\n")); } catch {} // 停止されたあとは送り先がない
+      };
       send({ type: "engine", id: engine.id, label: engine.label });
       if (parsed.sessionId && !sameEngine) send({ type: "notice", message: `${engine.label} に切り替わったので、新しい会話として始めます` });
+      // 書き換わったファイルを元に戻せるよう、依頼の前の状態を読んでおく
+      const cwd = getWorkDir();
+      const before = snapshot(cwd);
       try {
         for await (const ev of engine.run({
           prompt: buildPrompt(parsed.input, catalog),
-          cwd: getWorkDir(),
+          cwd,
           model: choice.model,
           effort: choice.effort,
           sessionId: sameEngine ? parsed.sessionId : undefined,
           skills: skillsFor(parsed.input, catalog),
+          agents: reviewAgents(parsed.input, catalog),
           systemAppend: systemAppend(catalog),
           signal: abort.signal,
         })) send(ev);
       } catch (e) {
         if (!abort.signal.aborted) send({ type: "error", message: e instanceof Error ? e.message : String(e) });
       } finally {
+        try {
+          const cp = checkpoint(cwd, before, parsed.input.message || "依頼");
+          if (cp) send({ type: "checkpoint", id: cp.id, files: [...cp.changed, ...cp.created] });
+        } catch (e) {
+          send({ type: "notice", message: `元に戻すための記録を残せませんでした: ${e instanceof Error ? e.message : String(e)}` });
+        }
         controller.close();
       }
     },

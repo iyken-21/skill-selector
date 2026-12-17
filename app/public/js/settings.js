@@ -1,4 +1,4 @@
-import { $, el, state, api, emit } from "./core.js";
+import { $, el, state, api, emit, openExternal } from "./core.js";
 import { STARTERS } from "./start.js";
 import { combo } from "./combo.js";
 
@@ -82,6 +82,12 @@ function renderEngines() {
 
 // ---- スキル ----
 // 使うかどうか: カタログといつも使うスキルは「外していなければ使う」、それ以外は「足したら使う」
+const UPDATE_TITLE = {
+  update: "GitHub の中身が変わっています。押すと入れ替えます",
+  latest: "GitHub と同じ中身です。押すと入れ直します",
+  error: "更新を確かめられませんでした。押すと GitHub から入れ直します",
+};
+let updateStates = {}; // studio:名前 → "update" | "latest" | "error"
 let localSkills = [];
 let skillQuery = "";
 let skillFilter = "all";
@@ -122,7 +128,7 @@ function setAlways(name, on) {
 function skillItems() {
   const local = new Map(localSkills.map((s) => [s.name, s]));
   const catalog = state.config.catalog.skills.map((s) => ({
-    name: s.name, description: s.use_when ?? local.get(s.name)?.description ?? "", tag: `カタログ・${ROLE_LABEL[s.role] ?? s.role}`, kind: "catalog",
+    name: s.name, description: s.use_when ?? local.get(s.name)?.description ?? "", url: local.get(s.name)?.url, tag: `カタログ・${ROLE_LABEL[s.role] ?? s.role}`, kind: "catalog",
   }));
   const rest = localSkills.filter((s) => !isCatalog(s.name)).map((s) => ({
     name: s.name, description: s.description, url: s.url, kind: s.source === "app" ? "app" : "local", tag: s.source === "app" ? "GitHub" : s.source === "codex" ? "Codex" : "",
@@ -206,8 +212,11 @@ function skillRow(item) {
     a.href = item.url;
     a.target = "_blank";
     a.rel = "noopener noreferrer";
-    const update = el("button", "ghost", "更新");
-    update.title = "GitHub から入れ直す";
+    a.onclick = (e) => { e.preventDefault(); openExternal(item.url); };
+    const st = updateStates[item.name];
+    if (st === "update") label.insertBefore(el("span", "tag update", "更新あり"), desc);
+    const update = el("button", st === "update" ? "ghost has-update" : "ghost", st === "update" ? "更新する" : "入れ直す");
+    update.title = UPDATE_TITLE[st] ?? "GitHub から入れ直す";
     update.onclick = () => installSkill(item.url, update);
     row.append(a, update);
   }
@@ -236,16 +245,35 @@ async function refreshLocalSkills() {
   for (const s of localSkills) list.append(new Option(s.name));
 }
 
+async function loadUpdates(refresh) {
+  const btn = $("checkUpdates");
+  if (btn) btn.disabled = true;
+  try {
+    updateStates = await api.get(`/skills/updates${refresh ? "?refresh" : ""}`);
+    if ($("skillList")) renderSkillList();
+  } catch (e) {
+    $("settingsError").textContent = e.message;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
 async function installSkill(url, btn) {
+  const updating = localSkills.some((s) => s.url === url);
   const msg = $("installMsg");
   msg.className = "msg meta install-msg";
   msg.textContent = "GitHub から取得しています…";
   btn.disabled = true;
   try {
     const skill = await api.post("/skills/install", { url });
-    setOn(skill.name, true);
     await refreshLocalSkills();
-    msg.textContent = `${skill.name} を入れて、使うようにしました（保存すると反映されます）`;
+    updateStates = { ...updateStates, [skill.name]: "latest" };
+    if (updating) {
+      msg.textContent = `${skill.name} を GitHub の今の中身に入れ替えました`;
+    } else {
+      setOn(skill.name, true);
+      msg.textContent = `${skill.name} を入れて、使うようにしました（保存すると反映されます）`;
+    }
     renderSkillList();
   } catch (e) {
     msg.className = "msg err install-msg";
@@ -292,7 +320,13 @@ function renderSkills() {
   head.append(el("h4", "", "スキル一覧"));
   const count = el("span", "msg meta");
   count.id = "skillCount";
-  head.append(count);
+  const check = el("button", "ghost", "更新を確かめる");
+  check.id = "checkUpdates";
+  check.title = "GitHub から入れたスキルに更新があるか、今すぐ確かめる";
+  check.onclick = () => loadUpdates(true);
+  const side = el("span");
+  side.append(count, check);
+  head.append(side);
   panel.append(head);
   panel.append(el("p", "msg meta", "チェックを入れたスキルが「使ってよい」スキルです。外したスキルは、レシピに入っていても使いません。切り替えはこのアプリの中だけで、手元のファイルは変えません。"));
 
@@ -318,6 +352,7 @@ function renderSkills() {
 
   renderAlways();
   renderSkillList();
+  loadUpdates(false);
 }
 
 // レシピに足せるスキル: カタログでオンのものと、追加したもの

@@ -1,4 +1,5 @@
 // 裏で動かすエージェント（Claude Code / Codex など）の共通インターフェース
+import type { SubAgent } from "../prompt.ts";
 
 export type EngineId = "claude" | "codex";
 
@@ -7,8 +8,13 @@ export type EngineEvent =
   | { type: "text"; text: string }
   | { type: "thinking" }
   | { type: "tool"; name: string; detail: string }
+  // サブエージェント（添削の観点ごとのエージェントなど）の動き。id は呼び出しごとに振られる
+  | { type: "agent"; id: string; name: string; task: string }
+  | { type: "agent_text"; id: string; text: string }
+  | { type: "agent_tool"; id: string; name: string; detail: string }
+  | { type: "agent_done"; id: string }
   | { type: "notice"; message: string }
-  | { type: "done"; sessionId?: string; isError: boolean; costUsd?: number; error?: string }
+  | { type: "done"; sessionId?: string; isError: boolean; costUsd?: number; subscription?: boolean; error?: string }
   | { type: "error"; message: string };
 
 export interface ModelOption {
@@ -32,6 +38,7 @@ export interface RunOptions {
   effort: string;
   sessionId?: string;
   skills: string[];
+  agents?: Record<string, SubAgent>; // 依頼の中で呼べるサブエージェント
   systemAppend: string;
   signal: AbortSignal;
 }

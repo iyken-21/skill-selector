@@ -1,4 +1,5 @@
 import { $, el, state, api, emit, ago, tildePath } from "./core.js";
+import { currentFile, folderFiles, loadFile } from "./preview.js";
 
 let recentFiles = null;
 let browsing = "";
@@ -20,6 +21,12 @@ export function recentItem(f) {
   return li;
 }
 
+// 絞り込み欄に貼ったファイルのパス（引用符で囲んであってもよい）。パスでなければ空
+const typedPath = () => {
+  const t = $("recentFilter").value.trim().replace(/^["']|["']$/g, "");
+  return /^(~\/|\/)/.test(t) && /\.(html?|md|markdown|txt)$/i.test(t) ? t : "";
+};
+
 async function renderRecent() {
   const list = $("recentList");
   let files;
@@ -27,10 +34,16 @@ async function renderRecent() {
     list.innerHTML = "";
     return list.append(el("li", "none", e.message));
   }
-  const q = $("recentFilter").value.trim().toLowerCase();
+  const path = typedPath();
+  const q = (path || $("recentFilter").value.trim()).toLowerCase();
   const hits = files.filter((f) => !q || f.path.toLowerCase().includes(q));
   list.innerHTML = "";
-  if (!hits.length) list.append(el("li", "none", "見つかりません"));
+  if (path && !hits.length) {
+    const li = el("li");
+    li.append(el("span", "name", "このパスのファイルを開く"), el("span", "where", tildePath(path)));
+    li.onclick = () => openPath(path);
+    list.append(li);
+  } else if (!hits.length) list.append(el("li", "none", "見つかりません"));
   for (const f of hits) list.append(recentItem(f));
 }
 
@@ -74,7 +87,37 @@ export function openFileDialog() {
   $("recentFilter").focus();
 }
 
+// 上のファイル名を押すと出るメニュー: フォルダのファイルを切り替える・開く・履歴・見た目
+function renderMenu() {
+  const list = $("fmFiles");
+  list.innerHTML = "";
+  const files = folderFiles();
+  if (!files.length) list.append(el("div", "fm-none", "まだファイルがありません"));
+  for (const f of files) {
+    const now = f === currentFile();
+    const b = el("button", now ? "on" : "", f);
+    if (now) b.append(el("small", "", "表示中"));
+    b.onclick = () => loadFile(f);
+    list.append(b);
+  }
+}
+
+function initMenu() {
+  const menu = $("fileMenu");
+  const close = () => { menu.hidden = true; };
+  $("fileBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (menu.hidden) renderMenu();
+    menu.hidden = !menu.hidden;
+  });
+  menu.addEventListener("click", (e) => { if (e.target.closest("button")) close(); });
+  document.addEventListener("click", (e) => { if (!menu.contains(e.target)) close(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape") close(); });
+}
+
 export function initFiles() {
+  initMenu();
   $("recentFilter").addEventListener("input", renderRecent);
+  $("recentFilter").addEventListener("keydown", (e) => e.key === "Enter" && typedPath() && openPath(typedPath()));
   $("openBtn").addEventListener("click", openFileDialog);
 }

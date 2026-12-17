@@ -1,9 +1,18 @@
 import { describe, expect, test } from "bun:test";
 import { checkRequest } from "./guard.ts";
 import { codexArgs, parseCodexLine } from "./engines/codex.ts";
+import { decidePermission } from "./engines/claude.ts";
 import { DEFAULT_SETTINGS, parseSettings } from "./settings.ts";
-import { buildPrompt, skillsFor, remakeOutput } from "./prompt.ts";
+import { buildPrompt, explainOutput, skillsFor, qaOutput, remakeOutput, reviewAgents, reviewOutput, systemAppend } from "./prompt.ts";
+import { parseChat } from "./chat.ts";
 import { resolveCatalog } from "./catalog.ts";
+import { importReviewers, parseTemplate, toTemplate } from "./reviewers.ts";
+import { historyStore, parseHistory } from "./history.ts";
+import { openerArgs } from "./external.ts";
+import { pathsInCommand } from "./recent.ts";
+import { mkdtempSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
+import { join } from "node:path";
 
 const PORT = 4310;
 const req = (method: string, headers: Record<string, string>) =>
@@ -54,6 +63,27 @@ describe("codex", () => {
   });
 });
 
+describe("確認を求められた操作", () => {
+  const cwd = "/w/.claude/features";
+  const allowed = (tool: string, input: Record<string, unknown>) => decidePermission(tool, input, cwd).behavior === "allow";
+  test("作業フォルダの中への書き込みは、.claude の中でも通す", () => {
+    expect(allowed("Write", { file_path: "/w/.claude/features/deck.review.md" })).toBe(true);
+    expect(allowed("Edit", { file_path: "sub/deck.html" })).toBe(true);
+    expect(allowed("NotebookEdit", { notebook_path: "/w/.claude/features/a.ipynb" })).toBe(true);
+  });
+  test("作業フォルダの外・.git・Claude Code の設定ファイルと、ほかの道具は断る", () => {
+    expect(allowed("Write", { file_path: "/w/.claude/settings.json" })).toBe(false);
+    expect(allowed("Write", { file_path: "../other.md" })).toBe(false);
+    expect(allowed("Write", { file_path: "/w/.claude/features/.git/config" })).toBe(false);
+    expect(allowed("Write", { file_path: "/w/.claude/features/.claude/settings.local.json" })).toBe(false);
+    expect(allowed("Write", { file_path: "/w/.claude/features/.mcp.json" })).toBe(false);
+    expect(allowed("Write", { file_path: cwd })).toBe(false);
+    expect(allowed("Write", {})).toBe(false);
+    expect(allowed("Bash", { command: "ls" })).toBe(false);
+    expect(decidePermission("mcp__x__y", {}, cwd)).toMatchObject({ behavior: "deny", message: expect.stringContaining("mcp__x__y") });
+  });
+});
+
 describe("settings", () => {
   test("既定値はそのまま通る", () => {
     expect(parseSettings(DEFAULT_SETTINGS, [])).toEqual(DEFAULT_SETTINGS);
@@ -99,6 +129,178 @@ describe("レシピ付きの依頼", () => {
     const c = await catalog({ always: ["yomiyasu"] });
     const input = { message: "", recipe: "explainer-page" };
     expect(buildPrompt(input, c)).toContain("claude-artifacts:guide(topic=design)");
-    expect(skillsFor(input, c)).toEqual(["frontend-design", "yomiyasu"]);
+    expect(skillsFor(input, c)).toEqual(["frontend-design", "yomiyasu", "studio:line-fit"]);
+  });
+  test("レシピの note は依頼文とレシピ一覧に入る", async () => {
+    const c = await catalog();
+    expect(buildPrompt({ message: "", recipe: "storyline" }, c)).toContain("deck_flow");
+    expect(systemAppend(c)).toMatch(/storyline（[^\n]*deck_flow/);
+  });
+  test("文書の骨格のレシピは本文を書かず outline.html にまとめる", async () => {
+    const c = await catalog();
+    const input = { message: "", recipe: "doc-outline" };
+    expect(skillsFor(input, c)).toContain("example-skills:doc-coauthoring");
+    expect(buildPrompt(input, c)).toContain("-outline.html");
+  });
+});
+
+describe("添削", () => {
+  const catalog = () => resolveCatalog(parseSettings({ engine: "claude", skills: {} }, []));
+
+  test("観点はカタログから選び、知らない観点は受け付けない", async () => {
+    const c = await catalog();
+    const ids = c.reviewers.map((r) => r.id);
+    const ok = parseChat({ review: { file: "deck.html", reviewers: ids.slice(0, 2), context: "役員会" } }, c);
+    expect(ok.input.review).toEqual({ file: "deck.html", reviewers: ids.slice(0, 2), context: "役員会" });
+    expect(() => parseChat({ review: { file: "deck.html", reviewers: ["nope"] } }, c)).toThrow();
+    expect(() => parseChat({ review: { file: "deck.html", reviewers: [] } }, c)).toThrow();
+  });
+  test("観点ごとにサブエージェントを作り、まとめの保存先を依頼文に入れる", async () => {
+    const c = await catalog();
+    const [a, b] = c.reviewers;
+    const input = { message: "", review: { file: "deck.html", reviewers: [a!.id, b!.id] } };
+    const agents = reviewAgents(input, c);
+    expect(Object.keys(agents)).toEqual([`reviewer-${a!.id}`, `reviewer-${b!.id}`]);
+    expect(agents[`reviewer-${a!.id}`]!.prompt).toContain(a!.label);
+    expect(agents[`reviewer-${a!.id}`]!.prompt).toContain("「意見: 」で始める");
+    const p = buildPrompt(input, c);
+    expect(reviewOutput("deck.html")).toBe("deck.review.md");
+    expect(p).toContain("`deck.review.md`");
+    expect(p).toContain(`reviewer-${b!.id}`);
+    expect(skillsFor(input, c)).toEqual(c.always);
+    expect(p).not.toContain("想定問答集");
+    expect(agents[`reviewer-${a!.id}`]!.prompt).not.toContain("想定質問");
+  });
+  test("想定問答集を頼むと、添削者に質問を出させ、問答集の保存先を依頼文に入れる", async () => {
+    const c = await catalog();
+    expect(c.reviewers.some((r) => r.id === "expert")).toBe(true);
+    const parsed = parseChat({ review: { file: "deck.html", reviewers: ["expert"], qa: true } }, c);
+    expect(parsed.input.review?.qa).toBe(true);
+    expect(parseChat({ review: { file: "deck.html", reviewers: ["expert"], qa: "yes" } }, c).input.review?.qa).toBeUndefined();
+    expect(qaOutput("deck.html")).toBe("deck.qa.md");
+    expect(reviewAgents(parsed.input, c)["reviewer-expert"]!.prompt).toContain("## 想定質問");
+    const p = buildPrompt(parsed.input, c);
+    expect(p).toContain("`deck.qa.md`");
+    expect(p).toContain("要準備");
+  });
+  test("解説役は解説シートだけを書けるようにし、保存先を依頼文に入れる", async () => {
+    const c = await catalog();
+    const input = { message: "", review: { file: "deck.html", reviewers: ["explain", "logic"] } };
+    const agents = reviewAgents(input, c);
+    expect(explainOutput("deck.html")).toBe("deck.explain.html");
+    expect(agents["reviewer-explain"]).toMatchObject({ skills: ["studio:plain-sheet"] });
+    expect(agents["reviewer-explain"]!.tools).toContain("Write");
+    expect(agents["reviewer-explain"]!.prompt).toContain("書いてよいのは解説シート `deck.explain.html` だけ");
+    expect(agents["reviewer-logic"]!.tools).not.toContain("Write");
+    expect(buildPrompt(input, c)).toContain("`deck.explain.html`");
+    expect(buildPrompt({ message: "", review: { file: "deck.html", reviewers: ["logic"] } }, c)).not.toContain("解説シート");
+  });
+  test("設定で添削者を書き換え・追加でき、人物像をサブエージェントに渡す", async () => {
+    const mine = [
+      { id: "audience", label: "新人", focus: "分からない言葉を探す", persona: "入社 1 年目", default: false },
+      { id: "my-cfo", label: "CFO", focus: "費用対効果を見る", persona: "数字に厳しい財務責任者", default: true },
+    ];
+    const c = await resolveCatalog(parseSettings({ engine: "claude", reviewers: mine }, []));
+    const audience = c.reviewers.find((r) => r.id === "audience")!;
+    expect(audience).toMatchObject({ label: "新人", persona: "入社 1 年目", default: false, builtin: true, edited: true });
+    expect(c.reviewers.at(-1)).toMatchObject({ id: "my-cfo", builtin: false, default: true });
+    expect(c.reviewers.find((r) => r.id === "logic")).toMatchObject({ builtin: true, edited: false });
+    const agents = reviewAgents({ message: "", review: { file: "deck.html", reviewers: ["my-cfo"] } }, c);
+    expect(agents["reviewer-my-cfo"]!.prompt).toContain("数字に厳しい財務責任者");
+    expect(parseChat({ review: { file: "deck.html", reviewers: ["my-cfo"] } }, c).input.review?.reviewers).toEqual(["my-cfo"]);
+  });
+  test("添削者の設定は id・名前・長さを検査する", () => {
+    const one = (r: object) => parseSettings({ engine: "claude", reviewers: [r] }, []);
+    expect(() => one({ id: "Bad Id", label: "a", focus: "b" })).toThrow();
+    expect(() => one({ id: "x", label: "", focus: "b" })).toThrow();
+    expect(() => one({ id: "x", label: "a", focus: "b".repeat(601) })).toThrow();
+    const dup = { id: "x", label: "a", focus: "b" };
+    expect(() => parseSettings({ engine: "claude", reviewers: [dup, dup] }, [])).toThrow();
+    expect(one({ id: "x", label: " a ", focus: "b" }).reviewers).toEqual([{ id: "x", label: "a", focus: "b", default: false }]);
+  });
+});
+
+describe("添削者のテンプレート", () => {
+  const base = [{ id: "listener", label: "聞き手", focus: "前提知識", default: true }];
+  const mine = [{ id: "my-cfo", label: "CFO", focus: "費用対効果", default: false, skills: ["xlsx"] }];
+
+  test("書き出したものを読み込むと、同じ中身は飛ばす", () => {
+    const t = parseTemplate(JSON.parse(JSON.stringify(toTemplate([...base, ...mine]))));
+    expect(t[1]).not.toHaveProperty("skills");
+    const r = importReviewers(base, mine, t);
+    expect([r.added, r.updated, r.skipped]).toEqual([0, 0, 2]);
+    expect(r.reviewers).toEqual(mine);
+  });
+
+  test("知らない添削者は足し、同じ id は書き換える。自分のスキルは残す", () => {
+    const r = importReviewers(base, mine, [
+      { id: "listener", label: "聞き手", focus: "専門用語", default: true },
+      { id: "my-cfo", label: "CFO", focus: "回収時期", default: false },
+      { id: "", label: "法務", focus: "契約の条項", default: false },
+    ]);
+    expect([r.added, r.updated, r.skipped]).toEqual([1, 2, 0]);
+    expect(r.reviewers.find((v) => v.id === "listener")?.focus).toBe("専門用語");
+    expect(r.reviewers.find((v) => v.id === "my-cfo")).toMatchObject({ focus: "回収時期", skills: ["xlsx"] });
+    expect(r.reviewers.find((v) => v.label === "法務")?.id).toMatch(/^my-/);
+  });
+
+  test("形式の違うファイルは受け付けない", () => {
+    expect(() => parseTemplate({ reviewers: [] })).toThrow("テンプレートではありません");
+    expect(() => parseTemplate({ format: "studio-reviewers", reviewers: [{ label: "x" }] })).toThrow("見るところ");
+  });
+});
+
+describe("history", () => {
+  const body = { id: "h-1", sessionId: "s-1", engine: "claude", title: "  提案書を作る  ", workDir: "/Users/x/work/a", file: "deck.html", log: "<div>log</div>", crew: "" };
+  test("会話の記録を読み取り、見出しを整える", () => {
+    const e = parseHistory(body);
+    expect(e.title).toBe("提案書を作る");
+    expect(e.at).toBeGreaterThan(0);
+    expect(parseHistory({ ...body, title: "" }).title).toBe("（無題の会話）");
+  });
+  test("ID や作業フォルダがおかしい記録は断る", () => {
+    expect(() => parseHistory({ ...body, id: "../x" })).toThrow();
+    expect(() => parseHistory({ ...body, sessionId: undefined })).toThrow();
+    expect(() => parseHistory({ ...body, workDir: "work/a" })).toThrow();
+  });
+  test("保存した会話を新しい順に一覧し、中身ごと読み戻せる", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "history-"));
+    try {
+      const store = historyStore(dir);
+      store.save(parseHistory(body));
+      await Bun.sleep(5);
+      store.save(parseHistory({ ...body, id: "h-2", title: "別の会話" }));
+      const list = store.list();
+      expect(list.map((h) => h.id)).toEqual(["h-2", "h-1"]);
+      expect("log" in list[0]!).toBe(false);
+      expect(store.get("h-1")?.log).toBe("<div>log</div>");
+      expect(store.get("../h-1")).toBeNull();
+      expect(store.get("none")).toBeNull();
+      store.save(parseHistory({ ...body, title: "" }));
+      expect(store.get("h-1")?.title).toBe("提案書を作る");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("external", () => {
+  test("http / https のページだけ、OS ごとのやり方でブラウザに渡す", () => {
+    const url = "http://127.0.0.1:4310/preview/a.html?t=1&x=2";
+    expect(openerArgs(url, "darwin")).toEqual(["open", url]);
+    expect(openerArgs(url, "win32")).toEqual(["rundll32", "url.dll,FileProtocolHandler", url]);
+    expect(openerArgs(url, "linux")).toEqual(["xdg-open", url]);
+    expect(openerArgs("file:///etc/passwd", "darwin")).toBeNull();
+    expect(openerArgs("javascript:alert(1)", "darwin")).toBeNull();
+    expect(openerArgs("not a url", "darwin")).toBeNull();
+    expect(openerArgs(undefined, "darwin")).toBeNull();
+  });
+});
+
+describe("recent", () => {
+  test("Bash のコマンドから、引用符付き・エスケープ付きのパスを拾う", () => {
+    const cmd = 'cd "/Users/me/!data/A/" && mv "旧.html" new.html && open "/Users/me/!data/A/new.html"; cat /Users/me/a\\ b/c.md > /tmp/x.txt';
+    expect(pathsInCommand(cmd)).toEqual(["/Users/me/!data/A/new.html", "/Users/me/a b/c.md", "/tmp/x.txt"]);
+    expect(pathsInCommand("ls ~/docs/plan.md src/rel.md")).toEqual([join(homedir(), "docs/plan.md")]);
   });
 });

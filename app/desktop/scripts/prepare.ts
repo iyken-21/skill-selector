@@ -15,6 +15,7 @@ const built = await Bun.build({ entrypoints: [join(APP, "server/index.ts")], tar
 if (!built.success) throw new AggregateError(built.logs, "サーバーをまとめられませんでした");
 await cp(join(APP, "public"), join(OUT, "public"), { recursive: true });
 await cp(join(APP, "catalog"), join(OUT, "catalog"), { recursive: true });
+await cp(join(APP, "skills"), join(OUT, "skills"), { recursive: true, filter: (p) => !p.includes("__pycache__") });
 
 // bun build --compile の実行ファイルは macOS で起動直後に止められるので、署名済みの bun 本体を同梱する
 await mkdir(join(TAURI, "binaries"), { recursive: true });

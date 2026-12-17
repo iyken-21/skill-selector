@@ -26,6 +26,14 @@ skills:
     use_when: 勉強会・LT・カンファレンス・ピッチなど、見せて惹きつける発表。プリセットからスタイルを選べる
     avoid_when: 文字と数字で論理を詰める会議資料
 
+  - name: "studio:natural-slides"
+    role: build
+    formats: [slides-html, pptx, pdf]
+    tones: [formal, visual, clean]
+    use_when: 営業資料・会社紹介・サービス説明・セミナー資料など、AI っぽさを消して人が作ったように見せる日本語スライド。SNS 用の縦長スライドにも使える
+    avoid_when: 数字の出典管理まで要る経営会議の資料
+    note: アプリに同梱（MIT, yoshitakagiii/natural-slides）。最初にブランド設定（色・書体・ロゴ・社名・出力先）を尋ねる
+
   - name: anthropic-skills:pptx
     role: build
     formats: [pptx]
@@ -124,6 +132,13 @@ skills:
     use_when: 個人・制作実績のポートフォリオ
 
   # ---------- content ----------
+  - name: "studio:hire-your-mck"
+    role: content
+    formats: [slides-html, pptx, xlsx]
+    tones: [formal, logical]
+    use_when: スライドの骨格（結論の一文・要約・スライドごとのタイトルと図の型）を先に固める。数字ごとに出典を付けたコンサル風の .pptx も作れる
+    note: アプリに同梱（MIT, brianlee0113/hire-your-mck）。.pptx を作るときだけ Python が要る
+
   - name: example-skills:doc-coauthoring
     role: content
     formats: [doc]
@@ -216,6 +231,18 @@ skills:
     role: finish
     formats: [any]
     use_when: 日本語の文章がある成果物すべて。最後に推敲する
+  - name: "studio:line-fit"
+    role: finish
+    formats: [slides-html, html, web]
+    use_when: 日本語の HTML のスライドやページ。見出しや短い文が語の途中で折れていないか、余白があるのに改行していないかを、実際の画面の大きさで測って直す
+    note: アプリに同梱。Chrome で測るスクリプト付き
+  - name: "studio:plain-sheet"
+    role: build
+    formats: [html]
+    tones: [clean, visual]
+    use_when: プロジェクトや業務の流れを、図・表・グラフ入りの 1 枚の HTML にまとめる。添削の「解説役」も使う
+    avoid_when: 複数ページの説明サイトやスライド
+    note: アプリに同梱（MIT, kenichiota0711/plain-sheet）
   - name: beautiful-prose
     role: finish
     use_when: 英語の文章を締める
@@ -250,6 +277,13 @@ excluded:
 # 用途別レシピ。上から順に当てはまるものを探す。
 # group は画面の一覧で見出しにするカテゴリ。steps は使う順番。optional は条件が合うときだけ足す。
 recipes:
+  - id: storyline
+    label: スライドの骨格（ストーリーライン）
+    group: スライド
+    match: [骨格, ストーリーライン, 構成案, 叩き台, ゴーストデッキ, 目次案]
+    steps: ["studio:hire-your-mck", yomiyasu]
+    note: "studio:hire-your-mck は deck_flow（骨格だけ。数字は「?」のまま）で使い、.pptx は作らない。spec を <題材>-storyline.json に保存し、それを元に骨格を <題材>-storyline.html にまとめる（結論の一文、要約の箇条書き、要約ごとのスライドのタイトル・図の型・示すこと・必要なデータ）。最後に、この HTML を「レシピで作り直す…」のベースにすれば、ほかのスライドのレシピで本番の資料にできると 1 行で伝える"
+
   - id: exec-deck
     label: 経営会議・顧客提案のスライド
     group: スライド
@@ -263,7 +297,7 @@ recipes:
     label: 投資家ピッチ・資金調達
     group: スライド
     match: [ピッチ, 投資家, 資金調達, VC, アクセラレーター]
-    steps: ["everything-claude-code:investor-materials", frontend-slides, dataviz, yomiyasu]
+    steps: ["everything-claude-code:investor-materials", frontend-slides, dataviz, yomiyasu, "studio:line-fit"]
     optional:
       - { skill: bolder, when: 印象が弱い }
 
@@ -271,10 +305,24 @@ recipes:
     label: 勉強会・LT・カンファレンス登壇
     group: スライド
     match: [LT, 勉強会, 登壇, カンファレンス, 発表, セミナー]
-    steps: [frontend-slides, yomiyasu]
+    steps: [frontend-slides, yomiyasu, "studio:line-fit"]
     optional:
       - { skill: "example-skills:theme-factory", when: 配色を早く決めたい }
       - { skill: animate, when: 動きで見せたい }
+
+  - id: sales-deck
+    label: 営業資料・会社紹介・サービス説明
+    group: スライド
+    match: [営業資料, 会社紹介, 会社案内, サービス説明, サービス紹介, 採用資料, SNS 用スライド]
+    steps: ["studio:natural-slides", yomiyasu, "studio:line-fit"]
+    note: "studio:natural-slides が併用を求める nihongo・natural-japanese は入っていないので、文章は yomiyasu に従う"
+
+  - id: doc-outline
+    label: 文書の骨格（目次と各節の要点）
+    group: 文書・記事
+    match: [文書の骨格, アウトライン, 章立て, 目次構成]
+    steps: ["example-skills:doc-coauthoring", yomiyasu]
+    note: "example-skills:doc-coauthoring は構成を決める段階までで使い、本文は書かない。骨格を <題材>-outline.html にまとめる（文書の目的と読み手、結論の一文、章立て。章ごとに見出し・その節で言うこと 1〜2 文・根拠や必要なデータと図。分からない数字や事実は「?」のまま）。最後に、決めてほしい点と、この HTML を「レシピで作り直す…」のベースにすれば提案書や説明ページなど本番の文書にできることを 1 行で伝える"
 
   - id: design-doc
     label: 提案書・仕様書・設計書（文書）
@@ -289,7 +337,7 @@ recipes:
     label: 説明ページ・手順書・ガイド（HTML / アーティファクト）
     group: Web ページ
     match: [説明ページ, 手順書, ガイド, マニュアル, 解説, オンボーディング資料]
-    steps: [frontend-design, "claude-artifacts:guide(topic=design)", yomiyasu]
+    steps: [frontend-design, "claude-artifacts:guide(topic=design)", yomiyasu, "studio:line-fit"]
     optional:
       - { skill: mermaid-expert, when: フロー図がある }
       - { skill: distill, when: 情報が多すぎる }
@@ -298,7 +346,7 @@ recipes:
     label: LP・プロダクトサイト
     group: Web ページ
     match: [LP, ランディング, プロダクトサイト, サービスサイト, 告知ページ]
-    steps: [frontend-design, copywriting, polish, yomiyasu]
+    steps: [frontend-design, copywriting, polish, yomiyasu, "studio:line-fit"]
     optional:
       - { skill: scroll-experience, when: ストーリーで見せたい }
       - { skill: delight, when: ブランドに遊びがある }
@@ -367,6 +415,53 @@ recipes:
     group: データ
     match: [Excel, スプレッドシート, 試算, 管理表]
     steps: ["anthropic-skills:xlsx"]
+
+# 添削の観点。観点ごとにサブエージェントを立て、資料を評価させる。
+# default: true のものは、添削の画面で最初から選ばれている
+reviewers:
+  - id: audience
+    label: 聞き手
+    default: true
+    persona: 業界の外から来たばかりの同僚。素直で、分からないことは分からないと言う
+    focus: 初めて聞く人の立場で読む。前提知識がないと分からない言葉、話の飛び、興味が切れそうな箇所、「で、何が言いたいの？」と思う箇所を探す
+  - id: logic
+    label: 論理と構成
+    default: true
+    persona: コンサル出身の企画担当。冷静で、論点のずれと飛躍に敏感
+    focus: 結論が先にあるか、主張と根拠がつながっているか、話の順番は自然か、1 枚 1 メッセージになっているか、抜け・重複がないかを見る
+  - id: decision
+    label: 決裁者
+    default: true
+    persona: 時間のない事業部長。結論と数字から読み、回りくどいと苛立つ
+    focus: 忙しい決裁者の立場で読む。結論・判断材料・求めるアクション（いつまでに何を決めてほしいか）が冒頭で分かるか、費用・効果・リスクが足りているかを見る
+  - id: skeptic
+    label: 突っ込み役
+    default: true
+    persona: 会議で必ず反対する古参社員。皮肉っぽいが、突く場所は的確
+    focus: あえて反対の立場で読む。反論されそうな主張、根拠の弱い数字、都合のいい比較、考慮していない代案やリスクを突く
+  - id: expert
+    label: 内容の専門家
+    persona: 資料のテーマに詳しい実務家。表現より中身を見て、詳しいからこそ鋭く聞く
+    focus: 書き方ではなく中身を読む。主張や説明そのものは正しいか、古い・偏った情報はないか、抜けている論点・前提・事例はないか、詳しい人ほど気になる点を探す。自信がない点は調べて確かめる
+  - id: facts
+    label: 事実と数字
+    persona: 新聞社の校閲記者。細かく、出典のない数字を見逃さない
+    focus: 数字・固有名詞・日付の食い違い、出典のない数字、計算の誤り、言い過ぎの表現を探す。調べないと分からないものは「要確認」とする
+  - id: writing
+    label: 文章
+    skills: [yomiyasu]
+    persona: 書籍の編集者。読み手の立場で、文のリズムと言葉選びを見る
+    focus: 日本語の読みやすさを見る。一文が長い、主語と述語がねじれている、言葉が揃っていない、回りくどい言い回し、専門用語の説明不足を探す
+  - id: design
+    label: 見た目
+    persona: プレゼン資料を見慣れたデザイナー。余白と情報量にうるさい
+    focus: HTML と CSS から見た目を判断する。1 枚の情報量、文字の大きさと行間、強調の多さ、配色のコントラスト、余白、スライド間の一貫性を見る
+  - id: explain
+    label: 解説役
+    sheet: true
+    skills: ["studio:plain-sheet"]
+    persona: 資料を受け取り、自分の上司に説明し直すことになった他部署の担当者。資料に書いてあることだけで話を組み立てる
+    focus: 資料を読み、読んでいない人向けの 1 枚の解説シートに作り直してみる。説明に詰まった所（前提や言葉の定義がない、話のつながりが見えない）、図にしようとして構造が崩れた所、作り手が伝えたいことと違って伝わりそうな所を探す
 
 # テイストの言葉 → 足すスキル。レシピの後に重ねる。
 tone_modifiers:

@@ -7,7 +7,7 @@ import { searchable } from "./combo.js";
 const recipe = () => state.config.catalog.recipes.find((r) => r.id === $("rmRecipe").value);
 
 // サーバー側の remakeOutput と同じ規則
-const outputName = (base, recipeId, theme) =>
+export const remakeOutput = (base, recipeId, theme) =>
   base.replace(/\.(html?|md|markdown|txt)$/i, "") + "." + recipeId + (theme ? "." + theme : "") + ".html";
 
 function base() {
@@ -22,7 +22,7 @@ function update() {
   steps.innerHTML = "";
   steps.append("使うスキル: ");
   if (r) for (const s of skillPlan(r.id, $("rmTheme").value).skills) steps.append(el("span", "step", s));
-  $("rmOut").textContent = b && r ? outputName(b, r.id, $("rmTheme").value) : "—";
+  $("rmOut").textContent = b && r ? remakeOutput(b, r.id, $("rmTheme").value) : "—";
   $("rmRun").disabled = !b || !r || Boolean(state.running);
 }
 
@@ -37,13 +37,14 @@ export function fillRemakeOptions() {
   for (const t of themes) theme.add(new Option(`${t.id} — ${t.label}`, t.id));
 }
 
-export function openRemake() {
+export function openRemake(recipeId, theme) {
+  if (recipeId) $("rmRecipe").value = recipeId;
+  if (theme !== undefined) $("rmTheme").value = theme;
   update();
   $("remakeDialog").showModal();
 }
 
 export function initRemake() {
-  $("remakeBtn").addEventListener("click", openRemake);
   for (const id of ["rmRecipe", "rmTheme"]) {
     searchable($(id));
     $(id).addEventListener("change", update);
@@ -62,7 +63,7 @@ export function initRemake() {
     $("rmExtra").value = "";
     send({
       remake: { base: b, recipe: r.id, recipeLabel: r.label, theme, extra },
-      openWhenReady: outputName(b, r.id, theme),
+      openWhenReady: remakeOutput(b, r.id, theme),
     });
   });
 }

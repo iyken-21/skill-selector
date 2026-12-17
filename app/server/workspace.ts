@@ -6,7 +6,8 @@ import { ROOT } from "./paths.ts";
 // 作業フォルダ（成果物を置く場所）の管理。今は 1 サーバーに 1 つ
 export const HOME = homedir();
 export const SOURCE_EXT = /\.(html?|md|markdown|txt)$/i; // 元にできるファイル
-const TEXT_EXT = /\.(md|markdown|txt)$/i;
+const TEXT_EXT = /\.txt$/i;
+const MD_EXT = /\.(md|markdown)$/i;
 const LIST_EXT = /\.(html?|pdf|md|markdown|txt)$/i;
 const LIST_DEPTH = 3;
 const PROJECTS_ROOT = resolve(process.env.STUDIO_WORK ?? join(ROOT, "work"));
@@ -69,7 +70,7 @@ export function browse(dirParam: string | null): Response {
 // 選んだファイルのフォルダを作業フォルダにする
 export function open(path: unknown): Response {
   if (typeof path !== "string") return new Response("ファイルを指定してください", { status: 400 });
-  const file = resolve(path);
+  const file = resolve(path.startsWith("~/") ? join(HOME, path.slice(2)) : path);
   if (!inside(HOME, file) || !SOURCE_EXT.test(file) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
     return new Response("HTML / Markdown / テキストのファイルを選んでください", { status: 400 });
   }
@@ -77,13 +78,35 @@ export function open(path: unknown): Response {
   return Response.json({ workDir, file: basename(file) });
 }
 
+// 履歴の会話に戻るときは、その会話をしたときの作業フォルダに戻す（会話の記録はフォルダごとに分かれている）
+export function openDir(dir: unknown): Response {
+  if (typeof dir !== "string") return new Response("フォルダを指定してください", { status: 400 });
+  const d = resolve(dir);
+  if (!inside(HOME, d) || !statSync(d, { throwIfNoEntry: false })?.isDirectory()) {
+    return new Response("この会話の作業フォルダが見つかりません", { status: 404 });
+  }
+  setWorkDir(d);
+  return Response.json({ workDir });
+}
+
 export async function preview(path: string): Promise<Response> {
   const file = resolve(workDir, decodeURIComponent(path));
   if (!inside(workDir, file)) return new Response("forbidden", { status: 403 });
   const f = Bun.file(file);
   if (!(await f.exists())) return new Response("not found", { status: 404 });
-  // Markdown はそのままだとダウンロードになるので、プレーンテキストとして表示する
   const headers: Record<string, string> = { "Cache-Control": "no-store" };
+  // Markdown は読める形に整えて出す。テキストはそのままだとダウンロードになるので、プレーンテキストとして表示する
+  if (MD_EXT.test(file)) return new Response(markdownPage(await f.text()), { headers: { ...headers, "Content-Type": "text/html; charset=utf-8" } });
   if (TEXT_EXT.test(file)) headers["Content-Type"] = "text/plain; charset=utf-8";
   return new Response(f, { headers });
+}
+
+const MD_STYLE = `body{max-width:860px;margin:0 auto;padding:32px 28px 64px;font:15px/1.8 -apple-system,BlinkMacSystemFont,"Hiragino Sans",sans-serif;color:#1f2937}
+h1{font-size:24px;border-bottom:1px solid #e5e7eb;padding-bottom:8px}h2{font-size:19px;margin-top:2em}h3{font-size:16px;margin-top:1.6em}
+table{border-collapse:collapse;margin:1em 0;font-size:14px}th,td{border:1px solid #e5e7eb;padding:6px 10px;text-align:left;vertical-align:top}th{background:#f9fafb}
+code{font:13px ui-monospace,Menlo,monospace;background:#f3f4f6;border-radius:4px;padding:1px 4px}pre{background:#f3f4f6;padding:12px;border-radius:8px;overflow:auto}pre code{background:none;padding:0}
+li+li{margin-top:4px}blockquote{margin:1em 0;padding-left:12px;border-left:3px solid #e5e7eb;color:#4b5563}`;
+
+function markdownPage(md: string): string {
+  return `<!DOCTYPE html><html lang="ja"><head><meta charset="utf-8"><style>${MD_STYLE}</style></head><body>${Bun.markdown.html(md)}</body></html>`;
 }
