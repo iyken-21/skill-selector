@@ -18,6 +18,7 @@ import { latestSince, restore, type Checkpoint } from "./versions.ts";
 import { designs } from "./designs.ts";
 import { adoptTaste, discardTaste, tasteStatus } from "./taste.ts";
 import { editText } from "./edit.ts";
+import { saveImage } from "./attach.ts";
 
 const PORT = Number(process.env.PORT ?? 4310);
 const PUBLIC = join(ROOT, "public");
@@ -199,6 +200,7 @@ const server = Bun.serve({
       case "GET /history": return listHistory();
       case "PUT /history": return saveHistory(await readJson(req));
       case "POST /chat": return chat(req, await readJson(req));
+      case "POST /attach": { const body = await readJson(req); return skillAction(() => saveImage(getWorkDir(), body)); }
       case "POST /undo": { const body = await readJson(req); return skillAction(() => undoInfo(restore(getWorkDir(), field(body, "id")))); }
       case "GET /undo/latest": return Response.json(undoInfo(latestSince(getWorkDir(), Number(url.searchParams.get("since")) || Date.now())));
       case "POST /edit": { const body = await readJson(req); return skillAction(async () => undoInfo(await editText(getWorkDir(), body))); }

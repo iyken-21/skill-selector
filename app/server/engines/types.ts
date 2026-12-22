@@ -40,6 +40,7 @@ export interface RunOptions {
   skills: string[];
   agents?: Record<string, SubAgent>; // 依頼の中で呼べるサブエージェント
   systemAppend: string;
+  images?: string[]; // 会話に添えた画像（絶対パス）。Claude は依頼文のパスを Read で開く
   signal: AbortSignal;
 }
 

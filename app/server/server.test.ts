@@ -10,7 +10,8 @@ import { importReviewers, parseTemplate, toTemplate } from "./reviewers.ts";
 import { historyStore, parseHistory } from "./history.ts";
 import { openerArgs } from "./external.ts";
 import { grepLogs, pathsInCommand } from "./recent.ts";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { saveImage } from "./attach.ts";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -332,5 +333,49 @@ describe("recent", () => {
     expect(own[1]).toContain("b c.html");
     if (Bun.which("rg")) expect(await grepLogs([log])).toEqual(own);
     rmSync(dir, { recursive: true, force: true });
+  });
+});
+
+describe("添えた画像", () => {
+  const catalog = () => resolveCatalog(parseSettings({ engine: "claude" }, []));
+  const png = Buffer.from("fake-png").toString("base64");
+
+  test("images/ に保存し、同じ名前なら番号を付ける。危ない名前は整える", async () => {
+    const root = mkdtempSync(join(tmpdir(), "studio-attach-"));
+    try {
+      expect(await saveImage(root, { name: "ロゴ.png", data: png })).toEqual({ path: "images/ロゴ.png" });
+      expect(await saveImage(root, { name: "ロゴ.png", data: png })).toEqual({ path: "images/ロゴ-2.png" });
+      expect(await saveImage(root, { name: "../../a b?.JPG", data: png })).toEqual({ path: "images/a-b-.jpg" });
+      expect(readFileSync(join(root, "images", "ロゴ.png"), "utf8")).toBe("fake-png");
+      expect(existsSync(join(root, "a b?.JPG"))).toBe(false);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test("画像でないもの・空・大きすぎるものは受け取らない", async () => {
+    const root = mkdtempSync(join(tmpdir(), "studio-attach-"));
+    try {
+      await expect(saveImage(root, { name: "a.svg", data: png })).rejects.toThrow("PNG");
+      await expect(saveImage(root, { name: "a.png", data: "" })).rejects.toThrow();
+      await expect(saveImage(root, { name: "a.png", data: Buffer.alloc(20_000_001).toString("base64") })).rejects.toThrow("大きすぎ");
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+  test("依頼に添えられるのは images/ の画像だけ", async () => {
+    const c = await catalog();
+    expect(parseChat({ message: "入れて", images: ["images/a.png", "images/a.png"] }, c).input.images).toEqual(["images/a.png"]);
+    expect(parseChat({ message: "入れて", images: [] }, c).input.images).toBeUndefined();
+    for (const bad of [["../a.png"], ["images/../a.png"], ["a.png"], ["images/a.html"], "images/a.png"]) {
+      expect(() => parseChat({ message: "入れて", images: bad }, c)).toThrow();
+    }
+  });
+  test("依頼文で画像の場所を伝え、Codex には -i で見せる", async () => {
+    const p = buildPrompt({ message: "このロゴを表紙に入れて", images: ["images/logo.png"] }, await catalog());
+    expect(p).toContain("`images/logo.png`");
+    expect(p).toEndWith("このロゴを表紙に入れて");
+    const args = codexArgs({ model: "", effort: "", images: ["/w/images/logo.png"] });
+    expect(args.slice(args.indexOf("-i"), args.indexOf("-i") + 2)).toEqual(["-i", "/w/images/logo.png"]);
+    expect(args.slice(-2)).toEqual(["--", "-"]);
   });
 });

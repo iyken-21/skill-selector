@@ -5,6 +5,9 @@ import { loadSettings } from "./settings.ts";
 import { getWorkDir } from "./workspace.ts";
 import { designs } from "./designs.ts";
 import { checkpoint, snapshot } from "./versions.ts";
+import { IMAGE_PATH } from "./attach.ts";
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 
 const SESSION_ID = /^[\w-]{1,100}$/;
 
@@ -50,6 +53,11 @@ export function parseChat(body: unknown, c: ResolvedCatalog): { input: ChatInput
     if (theme && !c.themes.some((t) => t.id === theme)) throw new Error("テーマの指定が正しくありません");
     input.taste = { file, theme: theme || undefined, extra: str(ts.extra, 2_000)?.trim() || undefined };
   }
+  if (b.images !== undefined) {
+    const imgs: unknown[] = Array.isArray(b.images) ? b.images : [null];
+    if (imgs.length > 10 || !imgs.every((p) => typeof p === "string" && IMAGE_PATH.test(p))) throw new Error("添えた画像の指定が正しくありません");
+    if (imgs.length) input.images = [...new Set(imgs as string[])];
+  }
   if (!input.message && !input.remake && !input.recipe && !input.review && !input.taste) throw new Error("依頼を書いてください");
   const sessionId = typeof b.sessionId === "string" && SESSION_ID.test(b.sessionId) ? b.sessionId : undefined;
   return { input, engine: str(b.engine, 20), sessionId, design: str(b.design, 40) || undefined };
@@ -69,6 +77,8 @@ export async function chat(req: Request, body: unknown): Promise<Response> {
     if (!d) return new Response("そのデザインは見つかりません。デザインを選び直してください", { status: 400 });
     parsed.input.design = { name: d.name, css: d.css, links: d.links };
   }
+  const missing = parsed.input.images?.find((p) => !existsSync(join(getWorkDir(), p)));
+  if (missing) return new Response(`添えた画像 ${missing} が作業フォルダにありません。添え直してください`, { status: 400 });
   const engine = ENGINES[settings.engine];
   const choice = settings.engines[settings.engine];
   // 会話はエンジンごとに別物なので、切り替わっていたら新しい会話にする
@@ -97,6 +107,7 @@ export async function chat(req: Request, body: unknown): Promise<Response> {
           skills: skillsFor(parsed.input, catalog),
           agents: reviewAgents(parsed.input, catalog),
           systemAppend: systemAppend(catalog),
+          images: parsed.input.images?.map((p) => join(cwd, p)),
           signal: abort.signal,
         })) send(ev);
       } catch (e) {

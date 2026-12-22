@@ -3,6 +3,7 @@ import { currentFile, expectFile, loadFile, previewKey, refreshFiles } from "./p
 import { renderMarkdown } from "./markdown.js";
 import { clearCrew, crewEvent, finishCrew, openCrew, restoreCrew, saveCrew, savedCrew, startCrew } from "./crew.js";
 import { renderComposer, submit } from "./intent.js";
+import { takeImages } from "./attach.js";
 
 const log = $("log");
 const input = $("input");
@@ -357,14 +358,15 @@ function renderSendButton() {
 // 依頼を送り、返ってくる行（NDJSON）を順に表示する
 export async function send(args = {}) {
   const { message = "", remake, review, taste, openWhenReady } = args;
+  const images = args.images ?? await takeImages(); // 順番待ちから送るときは、足したときの画像を使う
   const summary = taste ? `テイストを試す: ${taste.file}（${taste.label}）${taste.extra ? "\n要望: " + taste.extra : ""}`
     : remake ? `作り直し: ${remake.base} → ${remake.recipeLabel}${remake.theme ? " / " + remake.theme : ""}`
     : review ? `添削${review.qa ? "と想定問答集" : ""}: ${review.file}（${review.labels.join("・")}）${review.context ? "\n前提: " + review.context : ""}`
     : message || "（このレシピの手順で整える）";
-  const tags = [state.recipe && `レシピ: ${state.recipe.label}`, state.selection && `選択: ${state.selection.label ?? state.selection.selector}`].filter(Boolean);
+  const tags = [state.recipe && `レシピ: ${state.recipe.label}`, state.selection && `選択: ${state.selection.label ?? state.selection.selector}`, images.length && `画像: ${images.map((p) => p.replace(/^images\//, "")).join(", ")}`].filter(Boolean);
   const label = summary + (tags.length ? `\n[${tags.join(" / ")}]` : "");
   if (state.running) {
-    queue.push({ args: { ...args, file: args.file ?? currentFile() }, selection: state.selection, recipe: state.recipe, label });
+    queue.push({ args: { ...args, images, file: args.file ?? currentFile() }, selection: state.selection, recipe: state.recipe, label });
     state.selection = null;
     state.recipe = null;
     emit("selection");
@@ -393,6 +395,7 @@ export async function send(args = {}) {
       review: review && { file: review.file, reviewers: review.reviewers, context: review.context, qa: review.qa },
       taste: taste && { file: taste.file, theme: taste.theme, extra: taste.extra },
       design: designFor({ remake, taste }),
+      images: images.length ? images : undefined,
     });
     // 選択とレシピはこの依頼に渡したので外す。応答中に選び直せば、次の依頼に使える
     state.selection = null;

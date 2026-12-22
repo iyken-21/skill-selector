@@ -79,9 +79,10 @@ export function parseCodexLine(line: string, cwd: string): EngineEvent[] {
 }
 
 // 依頼文は標準入力で渡す（Windows の codex.cmd 経由だと、引数の改行で依頼文が切れるため）
-export function codexArgs(o: Pick<RunOptions, "model" | "effort" | "sessionId">): string[] {
+export function codexArgs(o: Pick<RunOptions, "model" | "effort" | "sessionId" | "images">): string[] {
   const flags = ["--json", "--skip-git-repo-check", "-c", 'sandbox_mode="workspace-write"'];
   if (o.model) flags.push("-m", o.model);
+  for (const img of o.images ?? []) flags.push("-i", img); // 添えた画像を依頼と一緒に見せる
   if (o.effort) flags.push("-c", `model_reasoning_effort="${o.effort}"`);
   return o.sessionId
     ? [codexBin(), "exec", "resume", ...flags, "--", o.sessionId, "-"]

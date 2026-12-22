@@ -52,6 +52,7 @@ export interface ChatInput {
   review?: Review;
   taste?: Taste;
   design?: Pick<Design, "name" | "css" | "links">; // 見た目の手本にする保存したデザイン
+  images?: string[]; // 会話に添えた画像（作業フォルダからの相対パス）
 }
 
 // 添削の観点ごとのサブエージェント（Claude の agents に渡す）
@@ -200,9 +201,19 @@ export function buildPrompt(input: ChatInput, c: ResolvedCatalog): string {
     }
   }
   if (input.design && !input.review) ctx.push(designPrompt(input.design));
+  if (input.images) ctx.push(imagesPrompt(input.images));
   const head = ctx.join("\n");
   if (!input.message) return head;
   return head ? `${head}\n\n${input.message}` : input.message;
+}
+
+// 添えた画像は、資料に差し込むものか参考に見せるものかを依頼文から判断してもらう
+function imagesPrompt(images: string[]): string {
+  return [
+    `添えた画像（作業フォルダからの相対パス）: ${images.map((p) => `\`${p}\``).join(", ")}`,
+    "まず画像を開いて中身を確かめる。資料に差し込むのか、見た目や内容の参考にするのかは依頼文から判断する。",
+    "差し込むときは、画像を動かさず、資料のファイルから見た相対パスで参照する。参考にするだけのときは、資料に画像を入れない。",
+  ].join("\n");
 }
 
 // この依頼でエージェントに見せるスキル

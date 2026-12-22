@@ -31,10 +31,13 @@
     <form class="composer" id="form">
       <div class="box">
         <span class="picked-chip" id="pickedChip" hidden><span id="pickedName"></span><button id="editPicked" type="button" class="link" title="AI を使わず、プレビューの上で文字を書き換える（ダブルクリックでも同じ）">文字を直す</button><button id="unpick" type="button" title="選択をやめる">×</button></span>
-        <textarea id="input" placeholder="やりたいことを書く。プレビューの一部を押すと、そこだけ直せます"></textarea>
+        <div class="attachments" id="attachments" hidden></div>
+<textarea id="input" placeholder="やりたいことを書く。プレビューの一部を押すと、そこだけ直せます"></textarea>
         <div class="intent" id="intent" hidden></div>
         <div class="row">
-          <span class="hint"><kbd>⌘</kbd> <kbd>Enter</kbd> で送る</span>
+          <button id="attachBtn" type="button" class="ghost" title="画像を添える。資料に差し込むか、参考にするかは依頼に書いてください（貼り付けや、ここへのドラッグでも添えられます）">＋ 画像</button>
+<input type="file" id="attachInput" multiple hidden>
+<span class="hint"><kbd>⌘</kbd> <kbd>Enter</kbd> で送る</span>
           <button id="newChat" type="button" class="ghost" title="新しい会話にする（ファイルは残る）">↺</button>
           <button id="send" type="submit" class="primary">送る</button>
         </div>

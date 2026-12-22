@@ -1,6 +1,7 @@
 import { $, state, api, on, tildePath, wireDialogs } from "./core.js";
 import { initChat, note, resetConversation } from "./chat.js";
 import { initIntent, renderComposer } from "./intent.js";
+import { initAttach } from "./attach.js";
 import { initPreview, loadFile, refreshFiles } from "./preview.js";
 import { initFiles } from "./files.js";
 import { initOutline } from "./outline.js";
@@ -83,6 +84,7 @@ async function main() {
   await restoreBase();
   initChat();
   initIntent();
+  initAttach();
   initFiles();
   initOutline();
   initNotes();
