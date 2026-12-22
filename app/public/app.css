@@ -200,6 +200,7 @@ dialog::backdrop { background: rgba(15,18,25,.32); }
 .field label { color: var(--muted); font-size: 13px; }
 .field > * { min-width: 0; }
 .field select { width: 100%; }
+.field .row-buttons { display: flex; gap: 8px; }
 .field .note { grid-column: 2; color: var(--faint); font-size: 12px; margin-top: -4px; }
 #fileDialog { width: 700px; }
 #fileDialog ul { list-style: none; margin: 0; padding: 0; max-height: 28vh; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; }

@@ -1,8 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
-import { desktopRoots, findDesktopClaude } from "./engines/claude-bin.ts";
+import { chosenBin, desktopRoots, findDesktopClaude, setChosenBins } from "./engines/claude-bin.ts";
 
 const EXE = process.platform === "win32" ? "claude.exe" : "claude";
 
@@ -27,12 +27,24 @@ describe("デスクトップアプリの Claude Code", () => {
     expect(findDesktopClaude([root])).toBe(old);
     expect(findDesktopClaude([join(root, "none")])).toBeNull();
   });
-  test.if(process.platform === "win32")("Windows は AppData と Store 版の箱の中を見る", () => {
+  test.if(process.platform === "win32")("Windows は AppData と Store 版の置き場所を見る", () => {
     const local = mkdtempSync(join(tmpdir(), "claude-bin-"));
     mkdirSync(join(local, "Packages", "Claude_abc123"), { recursive: true });
+    mkdirSync(join(local, "Claude-Data", "claude_abc123"), { recursive: true });
     expect(desktopRoots({ APPDATA: "C:\\R", LOCALAPPDATA: local }, "C:\\H")).toEqual([
       join("C:\\R", "Claude/claude-code"),
+      join(local, "Claude-Data", "claude_abc123", "claude-code"),
       join(local, "Packages", "Claude_abc123", "LocalCache/Roaming/Claude/claude-code"),
     ]);
+  });
+  test("選んだ本体は、アプリの更新で版が変わっても最新を追う", () => {
+    const root = join(mkdtempSync(join(tmpdir(), "claude-bin-")), "claude-code");
+    const picked = place(root, "2.1.354", "a", EXE);
+    const updated = place(root, "2.1.400", "b", EXE);
+    rmSync(join(root, "2.1.354"), { recursive: true });
+    setChosenBins({ claude: picked, codex: "/nowhere/codex" });
+    expect(chosenBin("claude")).toBe(updated);
+    expect(chosenBin("codex")).toBeUndefined();
+    setChosenBins({});
   });
 });

@@ -33,7 +33,7 @@ function statusText(st, canLogin) {
 // ブラウザでログインしてもらい、終わったら状態を調べ直す
 function loginButton(info) {
   const box = el("div", "field");
-  const btn = el("button", "ghost", "ブラウザでログインする");
+  const btn = el("button", "", "ブラウザでログインする");
   const note = el("div", "note", `ブラウザが開きます。${info.label} で使っているアカウントでログインしてください`);
   btn.onclick = async () => {
     btn.disabled = true;
@@ -55,9 +55,12 @@ function loginButton(info) {
 function pathField(info) {
   const path = draft.engines[info.id].path;
   const dialog = window.__TAURI__?.dialog;
-  if (!dialog && !path) return null;
-  const box = el("div", "field");
-  const note = el("div", "note", path ? `選んだ本体: ${path}` : "見つからないときは、本体（コマンド）の場所を選べます");
+  // 自動で見つかっていれば出さない（選んだあとは、戻せるように出す）
+  if (!path && (!dialog || info.status.installed)) return null;
+  const buttons = el("div", "row-buttons");
+  const note = path ? `選んだ本体: ${path}` : "自動で見つからないときは、本体（コマンド）を自分で選べます";
+  const box = field("本体の場所", buttons, note);
+  const msg = box.querySelector(".note");
   const send = async (next, btn) => {
     btn.disabled = true;
     try {
@@ -67,23 +70,22 @@ function pathField(info) {
       renderEngines();
     } catch (e) {
       btn.disabled = false;
-      note.textContent = e.message;
+      msg.textContent = e.message;
     }
   };
   if (dialog) {
-    const pick = el("button", "ghost", "本体の場所を選ぶ");
+    const pick = el("button", "", "選ぶ…");
     pick.onclick = async () => {
-      const file = await dialog.open({ multiple: false, directory: false, title: `${info.label} の本体を選ぶ` }).catch((e) => { note.textContent = String(e); return null; });
+      const file = await dialog.open({ multiple: false, directory: false, title: `${info.label} の本体を選ぶ` }).catch((e) => { msg.textContent = String(e); return null; });
       if (typeof file === "string") send(file, pick);
     };
-    box.append(pick);
+    buttons.append(pick);
   }
   if (path) {
-    const auto = el("button", "ghost", "自動で探すのに戻す");
+    const auto = el("button", "", "自動で探すのに戻す");
     auto.onclick = () => send("", auto);
-    box.append(auto);
+    buttons.append(auto);
   }
-  box.append(note);
   return box;
 }
 
