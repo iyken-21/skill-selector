@@ -3,6 +3,8 @@ import { initChat, note, resetConversation } from "./chat.js";
 import { initIntent, renderComposer } from "./intent.js";
 import { initPreview, loadFile, refreshFiles } from "./preview.js";
 import { initFiles } from "./files.js";
+import { initOutline } from "./outline.js";
+import { initNotes } from "./notes.js";
 import { fillRemakeOptions, initRemake } from "./remake.js";
 import { fillReviewers, initReview } from "./review.js";
 import { initCrew } from "./crew.js";
@@ -82,6 +84,8 @@ async function main() {
   initChat();
   initIntent();
   initFiles();
+  initOutline();
+  initNotes();
   initRemake();
   initReview();
   initCrew();

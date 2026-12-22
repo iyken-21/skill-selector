@@ -6,6 +6,7 @@ import { ENGINES, ENGINE_IDS, engineInfo } from "./engines/index.ts";
 import { baseReviewers, recipeIds, resolveCatalog } from "./catalog.ts";
 import { importReviewers, parseTemplate, writeTemplate } from "./reviewers.ts";
 import { checkUpdates, installFromGithub, localSkills, removeAppSkill, seedBundledSkills } from "./skills.ts";
+import { importSkills, parseChoices, parseShared, writeSkills } from "./skillshare.ts";
 import { loadSettings, parseSettings, saveSettings } from "./settings.ts";
 import { browse, getWorkDir, initWorkspace, inside, listFiles, newProject, open, openDir, preview } from "./workspace.ts";
 import { recent } from "./recent.ts";
@@ -84,10 +85,16 @@ async function importTemplate(body: unknown): Promise<Response> {
 
 async function skillAction(action: () => Promise<unknown> | unknown): Promise<Response> {
   try {
-    return Response.json(await action());
+    return Response.json((await action()) ?? null);
   } catch (e) {
     return text(e instanceof Error ? e.message : String(e), 400);
   }
+}
+
+function skillNames(body: unknown): string[] {
+  const v = (body as { names?: unknown } | undefined)?.names;
+  if (!Array.isArray(v) || !v.length || v.length > 200 || !v.every((n) => typeof n === "string")) throw new Error("書き出すスキルを選んでください");
+  return v as string[];
 }
 
 function field(body: unknown, key: string): string {
@@ -134,6 +141,8 @@ const server = Bun.serve({
       case "GET /skills/updates": return Response.json(await checkUpdates(url.searchParams.has("refresh")));
       case "POST /skills/install": { const body = await readJson(req); return skillAction(() => installFromGithub(field(body, "url"))); }
       case "POST /skills/remove": { const body = await readJson(req); return skillAction(() => removeAppSkill(field(body, "name"))); }
+      case "POST /skills/export": { const body = await readJson(req); return skillAction(async () => ({ path: await writeSkills(skillNames(body)) })); }
+      case "POST /skills/import": { const body = await readJson(req); const b = body as { template?: unknown; choices?: unknown } | undefined; return skillAction(() => importSkills(parseShared(b?.template), parseChoices(b?.choices))); }
       case "PUT /settings": return putSettings(await readJson(req));
       case "POST /reviewers/export": return exportReviewers(await readJson(req));
       case "POST /reviewers/import": return importTemplate(await readJson(req));

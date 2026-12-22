@@ -1,4 +1,4 @@
-import { $, el, state, skillPlan, addRecipeOptions } from "./core.js";
+import { $, el, state, on, skillPlan, addRecipeOptions } from "./core.js";
 import { currentFile } from "./preview.js";
 import { send, note } from "./chat.js";
 import { openFileDialog } from "./files.js";
@@ -11,7 +11,7 @@ export const remakeOutput = (base, recipeId, theme) =>
   base.replace(/\.(html?|md|markdown|txt)$/i, "") + "." + recipeId + (theme ? "." + theme : "") + ".html";
 
 function base() {
-  return state.base || currentFile();
+  return currentFile() || state.base;
 }
 
 function update() {
@@ -23,7 +23,7 @@ function update() {
   steps.append("使うスキル: ");
   if (r) for (const s of skillPlan(r.id, $("rmTheme").value).skills) steps.append(el("span", "step", s));
   $("rmOut").textContent = b && r ? remakeOutput(b, r.id, $("rmTheme").value) : "—";
-  $("rmRun").disabled = !b || !r || Boolean(state.running);
+  $("rmRun").disabled = !b || !r;
 }
 
 export function fillRemakeOptions() {
@@ -49,6 +49,8 @@ export function initRemake() {
     searchable($(id));
     $(id).addEventListener("change", update);
   }
+  $("remakeBtn").addEventListener("click", () => openRemake());
+  on("file", () => { $("remakeBtn").hidden = !currentFile(); });
   $("rmPickBase").addEventListener("click", () => {
     $("remakeDialog").close();
     openFileDialog();

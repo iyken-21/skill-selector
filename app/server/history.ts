@@ -1,5 +1,5 @@
 import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { isAbsolute, join } from "node:path";
 import { DATA_DIR } from "./paths.ts";
 
 // 会話の履歴。一覧に出す見出しと、続きに戻すための画面の記録を、会話ごとに別のファイルに分けて保存する
@@ -30,7 +30,7 @@ export function parseHistory(body: unknown): HistoryEntry {
   const sessionId = str(b.sessionId, 100);
   if (!ID.test(id) || !ID.test(sessionId)) throw new Error("会話の ID が正しくありません");
   const workDir = str(b.workDir, 1000);
-  if (!workDir.startsWith("/")) throw new Error("作業フォルダが正しくありません");
+  if (!isAbsolute(workDir)) throw new Error("作業フォルダが正しくありません");
   const log = str(b.log, MAX_LOG + 1);
   const crew = str(b.crew, MAX_LOG + 1);
   if (log.length > MAX_LOG || crew.length > MAX_LOG) throw new Error("会話が長すぎて保存できません");

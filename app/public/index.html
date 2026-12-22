@@ -26,7 +26,8 @@
 <main>
   <section id="chat">
     <div id="log"></div>
-    <div class="status" id="status" hidden><span class="dot"></span><span id="statusText"></span><span class="elapsed" id="statusTime"></span></div>
+    <div class="status" id="status" hidden><span class="dot"></span><span id="statusText"></span><span class="elapsed" id="statusTime"></span><button id="stopRun" type="button" title="いまの作業をやめる（順番待ちは残ります）">取り下げる</button></div>
+    <div class="queue" id="queue" hidden></div>
     <form class="composer" id="form">
       <div class="box">
         <span class="picked-chip" id="pickedChip" hidden><span id="pickedName"></span><button id="editPicked" type="button" class="link" title="AI を使わず、プレビューの上で文字を書き換える（ダブルクリックでも同じ）">文字を直す</button><button id="unpick" type="button" title="選択をやめる">×</button></span>
@@ -46,6 +47,12 @@
       <span class="view-name" id="viewName"></span>
       <button class="link" id="backBtn" hidden>← 資料に戻る</button>
       <span class="spacer"></span>
+      <button id="remakeBtn" class="ghost" hidden title="表示中の資料を元に、プレゼン用・操作説明用などの形式で別のファイルを作る（元のファイルは残す）">形式を変える</button>
+      <button id="tasteBtn" class="ghost" hidden title="文章はそのまま、見た目だけ変えた案を作って見比べる。見た目をデザインとして保存するのもここから">テイスト</button>
+      <button id="reviewBtn" class="ghost" hidden title="開いている資料を、立場の違う添削者に読んでもらう。添削者の人物像（ペルソナ）の編集・追加もここから">添削</button>
+      <button id="notesBtn" class="ghost" hidden title="添削の指摘を一覧で見る。プレビューの印を押すと、その場所への指摘が開きます">指摘</button>
+      <div class="notes-panel" id="notesPanel" hidden></div>
+      <button id="outlineBtn" class="ghost" hidden title="スライドや章の並びを一覧で見る。押すとそこへ移ります">構成</button>
       <div class="segmented" title="表示幅">
         <button id="viewDesktop" class="on">PC</button><button id="viewMobile">スマホ</button>
       </div>
@@ -91,7 +98,7 @@
         </section>
       </div>
     </div>
-    <div class="frame-wrap" id="frameWrap" hidden><iframe id="frame" title="プレビュー"></iframe><div class="peek" id="peek" hidden></div></div>
+    <div class="frame-wrap" id="frameWrap" hidden><nav class="outline" id="outline" hidden><ol id="outlineList"></ol></nav><iframe id="frame" title="プレビュー"></iframe><div class="notes-layer" id="notesLayer" hidden></div><div class="peek" id="peek" hidden></div></div>
   </section>
 
   <aside id="crew" hidden>
@@ -123,7 +130,7 @@
 </dialog>
 
 <dialog id="remakeDialog">
-  <div class="dlg-head"><h3>レシピで作り直す</h3><button class="ghost" data-close>閉じる</button></div>
+  <div class="dlg-head"><h3>形式を変えて作り直す</h3><button class="ghost" data-close>閉じる</button></div>
   <div class="dlg-body">
     <div class="field"><label>元のファイル</label><div><b id="rmBase">未選択</b> <button id="rmPickBase" class="ghost">別のファイル…</button></div></div>
     <div class="field"><label>形式（レシピ）</label><select id="rmRecipe"></select><div class="note steps" id="rmSteps"></div></div>
@@ -162,7 +169,7 @@
         <span class="rv-tpl" title="添削者をファイルにして、ほかの人と分け合えます">テンプレート<button id="rvExport" class="link" type="button">すべて書き出す</button><button id="rvImport" class="link" type="button">読み込む</button></span>
         <input id="rvImportFile" type="file" accept=".json,application/json" hidden>
       </div>
-      <p class="rv-hint">カードを押すと選べます。選んだ人がそれぞれ別のエージェントとして同時に読みます。人物像は右上の鉛筆で変えられます。</p>
+      <p class="rv-hint">カードを押すと選べます。選んだ人がそれぞれ別のエージェントとして同時に読みます。人物像（ペルソナ）はカード右上の鉛筆で変えられ、「＋ 添削者を追加」で新しく作れます。</p>
       <div id="rvShareMsg" role="status"></div>
       <div id="rvReviewers"></div>
     </section>
@@ -206,7 +213,7 @@
     <div data-panel="skills" id="skillsPanel" hidden></div>
     <div data-panel="recipes" id="recipesPanel" hidden></div>
   </div>
-  <div class="dlg-foot"><span id="settingsError" class="msg err" style="flex:1"></span><button data-close>キャンセル</button><button id="settingsSave" class="primary">保存</button></div>
+  <div class="dlg-foot"><button id="updateBtn" class="ghost" hidden>更新を確認</button><span id="settingsError" class="msg err" style="flex:1"></span><button data-close>キャンセル</button><button id="settingsSave" class="primary">保存</button></div>
 </dialog>
 <datalist id="installedSkills"></datalist>
 

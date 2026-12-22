@@ -75,19 +75,20 @@ export function parseCodexLine(line: string, cwd: string): EngineEvent[] {
   }
 }
 
-export function codexArgs(o: Pick<RunOptions, "model" | "effort" | "sessionId">, prompt: string): string[] {
+// 依頼文は標準入力で渡す（Windows の codex.cmd 経由だと、引数の改行で依頼文が切れるため）
+export function codexArgs(o: Pick<RunOptions, "model" | "effort" | "sessionId">): string[] {
   const flags = ["--json", "--skip-git-repo-check", "-c", 'sandbox_mode="workspace-write"'];
   if (o.model) flags.push("-m", o.model);
   if (o.effort) flags.push("-c", `model_reasoning_effort="${o.effort}"`);
   return o.sessionId
-    ? ["codex", "exec", "resume", ...flags, "--", o.sessionId, prompt]
-    : ["codex", "exec", ...flags, "--", prompt];
+    ? ["codex", "exec", "resume", ...flags, "--", o.sessionId, "-"]
+    : ["codex", "exec", ...flags, "--", "-"];
 }
 
 async function* run(o: RunOptions): AsyncIterable<EngineEvent> {
   // 指示は会話の最初にだけ付ける（続きは Codex 側が覚えている）
   const prompt = o.sessionId ? o.prompt : `${o.systemAppend}${skillGuide(o.skills)}\n\n---\n\n${o.prompt}`;
-  const proc = Bun.spawn(codexArgs(o, prompt), { cwd: o.cwd, stdin: "ignore", stdout: "pipe", stderr: "pipe" });
+  const proc = Bun.spawn(codexArgs(o), { cwd: o.cwd, stdin: new Response(prompt), stdout: "pipe", stderr: "pipe" });
   const kill = () => proc.kill();
   o.signal.addEventListener("abort", kill);
   let sessionId = o.sessionId;

@@ -16,6 +16,7 @@ const PLACEHOLDER = {
   picked: "この部分をどう変えるか書く（例: もっと短く）",
   create: "作りたいものを書く（例: 新サービスの提案スライド 10 枚）",
   recipe: "要望がなければ空のまま送る。このレシピの手順で整えます",
+  running: "作業中でも次の依頼を書いて送れます。いまの作業のあとに順に送ります",
 };
 
 let dismissed = false; // 「使わない」を押した（入力欄を空にすると戻る）
@@ -164,7 +165,7 @@ export function renderComposer() {
   $("pickedName").title = sel?.selector ?? "";
   const p = plan(text);
   if (p.kind !== lastKind) { open = false; lastKind = p.kind; } // 依頼の種類が変わったら詳細は閉じる
-  input.placeholder = sel ? PLACEHOLDER.picked : p.kind === "create" ? (state.recipe && isHtml(currentFile()) ? PLACEHOLDER.recipe : PLACEHOLDER.create) : PLACEHOLDER.html;
+  input.placeholder = sel ? PLACEHOLDER.picked : state.running ? PLACEHOLDER.running : p.kind === "create" ? (state.recipe && isHtml(currentFile()) ? PLACEHOLDER.recipe : PLACEHOLDER.create) : PLACEHOLDER.html;
   const key = JSON.stringify([p.kind, p.recipe?.id, p.theme, p.style, open, state.recipe?.id, state.designs?.current, currentFile()]);
   if (key === lastKey) return;
   lastKey = key;

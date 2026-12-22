@@ -3,7 +3,7 @@ import { checkRequest } from "./guard.ts";
 import { codexArgs, parseCodexLine } from "./engines/codex.ts";
 import { decidePermission } from "./engines/claude.ts";
 import { DEFAULT_SETTINGS, parseSettings } from "./settings.ts";
-import { buildPrompt, explainOutput, skillsFor, qaOutput, remakeOutput, reviewAgents, reviewOutput, systemAppend } from "./prompt.ts";
+import { buildPrompt, explainOutput, skillsFor, qaOutput, remakeOutput, reviewAgents, reviewNotesOutput, reviewOutput, systemAppend } from "./prompt.ts";
 import { parseChat } from "./chat.ts";
 import { resolveCatalog } from "./catalog.ts";
 import { importReviewers, parseTemplate, toTemplate } from "./reviewers.ts";
@@ -55,10 +55,10 @@ describe("codex", () => {
   test("壊れた行は無視する", () => {
     expect(parseCodexLine("not json", cwd)).toEqual([]);
   });
-  test("続きの会話は resume で、依頼文は -- の後ろに置く", () => {
-    const args = codexArgs({ model: "m", effort: "high", sessionId: "s1" }, "-p");
+  test("続きの会話は resume で、依頼文は標準入力から読ませる", () => {
+    const args = codexArgs({ model: "m", effort: "high", sessionId: "s1" });
     expect(args.slice(0, 3)).toEqual(["codex", "exec", "resume"]);
-    expect(args.slice(-3)).toEqual(["--", "s1", "-p"]);
+    expect(args.slice(-3)).toEqual(["--", "s1", "-"]);
     expect(args).toContain('model_reasoning_effort="high"');
   });
 });
@@ -108,8 +108,13 @@ describe("いつも使うスキル", () => {
   test("既定で yomiyasu が入る", () => {
     expect(parseSettings({ engine: "claude" }, []).skills.always).toEqual(["yomiyasu"]);
   });
-  test("空にもできる", () => {
-    expect(parseSettings({ engine: "claude", skills: { always: [] } }, []).skills.always).toEqual([]);
+  test("空にもできる（外した既定は戻さない）", () => {
+    expect(parseSettings({ engine: "claude", skills: { always: [], knownAlways: ["yomiyasu"] } }, []).skills.always).toEqual([]);
+  });
+  test("アプリの更新で増えた既定は、まだ加えていなければ足す", () => {
+    const s = parseSettings({ engine: "claude", skills: { always: ["dataviz"], knownAlways: [] } }, []);
+    expect(s.skills.always).toEqual(["dataviz", "yomiyasu"]);
+    expect(s.skills.knownAlways).toEqual(["yomiyasu"]);
   });
 });
 
@@ -166,6 +171,9 @@ describe("添削", () => {
     const p = buildPrompt(input, c);
     expect(reviewOutput("deck.html")).toBe("deck.review.md");
     expect(p).toContain("`deck.review.md`");
+    expect(reviewNotesOutput("deck.html")).toBe("deck.review.json");
+    expect(p).toContain("`deck.review.json`");
+    expect(agents[`reviewer-${a!.id}`]!.prompt).toContain("「引用: 」");
     expect(p).toContain(`reviewer-${b!.id}`);
     expect(skillsFor(input, c)).toEqual(c.always);
     expect(p).not.toContain("想定問答集");

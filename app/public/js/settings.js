@@ -220,8 +220,102 @@ function skillRow(item) {
     update.onclick = () => installSkill(item.url, update);
     row.append(a, update);
   }
+  if (localSkills.some((s) => s.name === item.name)) {
+    const share = el("button", "ghost", "書き出す");
+    share.title = "ほかの人に渡すファイルにする（GitHub から入れたものは URL だけ、それ以外は中身ごと）";
+    share.onclick = () => exportSkills([item.name], share);
+    row.append(share);
+  }
   if (item.kind === "app") row.append(removeButton(item));
   return row;
+}
+
+const MAX_SHARE_BYTES = 30_000_000;
+
+function shareMsg(text, isError = false) {
+  const box = $("shareMsg");
+  box.className = isError ? "msg err install-msg" : "msg meta install-msg";
+  box.textContent = text;
+}
+
+async function exportSkills(names, btn) {
+  btn.disabled = true;
+  try {
+    const { path } = await api.post("/skills/export", { names });
+    shareMsg(`書き出しました: ${path}`);
+  } catch (e) {
+    shareMsg(e.message, true);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+// 共有ファイルを送り、結果を知らせる。choices は同じ名前のスキルがあったときに選んだこと
+async function sendImport(template, choices) {
+  const r = await api.post("/skills/import", { template, choices });
+  await refreshLocalSkills();
+  for (const name of r.installed) setOn(name, true);
+  const same = r.skipped.filter((s) => s.where === "app").length;
+  const local = r.skipped.filter((s) => s.where === "local").map((s) => s.name);
+  const parts = [];
+  if (r.installed.length) parts.push(`${r.installed.join("、")} を入れて、使うようにしました（保存すると反映されます）`);
+  if (same) parts.push(`${same} 個は入れ済みで同じでした`);
+  if (local.length) parts.push(`${local.join("、")} は普段の Claude Code に同じものがあるので入れませんでした`);
+  if (r.conflicts.length) parts.push(`${r.conflicts.length} 個は同じ名前で中身の違うスキルがあります。下で選んでください`);
+  if (r.failed.length) parts.push(`入れられなかったもの: ${r.failed.map((f) => `${f.name}（${f.reason}）`).join("、")}`);
+  shareMsg(parts.join("。"), r.failed.length > 0);
+  renderSkillList();
+  return r;
+}
+
+function conflictRow(template, skill, suggested) {
+  const row = el("div", "add-row conflict-row");
+  row.append(el("span", "", `${skill.name}: 同じ名前のスキルがあり、中身が違います`));
+  const as = el("input");
+  as.value = suggested;
+  as.hidden = true;
+  as.title = "別の名前（英数字と - _ . で 64 文字まで）";
+  const choose = async (choice, btn) => {
+    btn.disabled = true;
+    try {
+      const r = await sendImport({ ...template, skills: [skill] }, { [skill.name]: choice });
+      if (!r.failed.length) row.remove();
+    } catch (e) {
+      shareMsg(e.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  const replace = el("button", "ghost", "置き換える");
+  replace.title = "いまのスキルを消して、届いたものを入れます";
+  replace.onclick = () => choose({ action: "replace" }, replace);
+  const rename = el("button", "ghost", "別の名前で入れる");
+  rename.onclick = () => {
+    if (as.hidden) { as.hidden = false; rename.textContent = "この名前で入れる"; as.focus(); return; }
+    if (as.value.trim()) choose({ action: "rename", as: as.value.trim() }, rename);
+  };
+  as.onkeydown = (e) => { if (e.key === "Enter") rename.click(); };
+  const skip = el("button", "ghost", "入れない");
+  skip.onclick = () => row.remove();
+  row.append(as, replace, rename, skip);
+  return row;
+}
+
+async function importSkills(file) {
+  const box = $("shareConflicts");
+  box.innerHTML = "";
+  try {
+    if (file.size > MAX_SHARE_BYTES) throw new Error("ファイルが大きすぎます");
+    shareMsg("読み込んでいます…（GitHub のものは取得に少し時間がかかります）");
+    const template = JSON.parse(await file.text());
+    const r = await sendImport(template);
+    for (const c of r.conflicts) {
+      const skill = template.skills.find((s) => s.name === c.name);
+      if (skill) box.append(conflictRow(template, skill, c.suggested));
+    }
+  } catch (e) {
+    shareMsg(e instanceof SyntaxError ? "JSON のファイルではありません" : e.message, true);
+  }
 }
 
 function renderSkillCount() {
@@ -315,6 +409,33 @@ function renderSkills() {
   const msg = el("p", "msg meta install-msg");
   msg.id = "installMsg";
   panel.append(add, msg);
+
+  panel.append(el("h4", "", "ほかの人と分け合う"));
+  panel.append(el("p", "msg meta", "書き出したファイルを渡すと、相手は「読み込む」で同じスキルを入れられます。GitHub から入れたものは URL だけ、自作のものは中身ごと書き出します。一覧の「書き出す」で 1 つずつも書き出せます。"));
+  const shareRow = el("div", "add-row");
+  const exportAll = el("button", "ghost", "追加したスキルをすべて書き出す");
+  exportAll.onclick = () => {
+    const names = localSkills.filter((s) => s.source === "app").map((s) => s.name);
+    if (!names.length) return shareMsg("アプリに追加したスキルがまだありません", true);
+    exportSkills(names, exportAll);
+  };
+  const file = el("input");
+  file.type = "file";
+  file.id = "skillImportFile";
+  file.accept = ".json,application/json";
+  file.hidden = true;
+  file.onchange = () => {
+    if (file.files?.[0]) importSkills(file.files[0]);
+    file.value = "";
+  };
+  const importBtn = el("button", "ghost", "読み込む");
+  importBtn.onclick = () => file.click();
+  const shareBox = el("p", "msg meta install-msg");
+  shareBox.id = "shareMsg";
+  const conflicts = el("div");
+  conflicts.id = "shareConflicts";
+  shareRow.append(exportAll, importBtn, file);
+  panel.append(shareRow, shareBox, conflicts);
 
   const head = el("div", "skill-head");
   head.append(el("h4", "", "スキル一覧"));
@@ -447,4 +568,17 @@ export function initSettings() {
     }
   });
   refreshLocalSkills().catch((e) => console.error("skills:", e));
+  initUpdateButton();
+}
+
+// デスクトップ版だけ、新しい版があるかをその場で確かめられるようにする（結果はアプリがダイアログで伝える）
+function initUpdateButton() {
+  const tauri = window.__TAURI__;
+  if (!tauri) return;
+  const btn = $("updateBtn");
+  btn.hidden = false;
+  tauri.app.getVersion().then((v) => (btn.textContent = `更新を確認（いまは ${v}）`)).catch((e) => console.error("version:", e));
+  btn.addEventListener("click", () => {
+    tauri.core.invoke("check_for_update").catch((e) => ($("settingsError").textContent = String(e)));
+  });
 }

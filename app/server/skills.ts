@@ -1,5 +1,5 @@
 import { cpSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { basename, join, sep } from "node:path";
+import { basename, dirname, join, sep } from "node:path";
 import { homedir } from "node:os";
 import { inside } from "./workspace.ts";
 import { DATA_DIR, ROOT } from "./paths.ts";
@@ -13,7 +13,7 @@ export const APP_PLUGIN_DIR = join(DATA, "skills-plugin");
 const APP_SKILLS = join(APP_PLUGIN_DIR, "skills");
 const SOURCES = join(APP_PLUGIN_DIR, "sources.json");
 const BUNDLED = join(ROOT, "skills"); // アプリに同梱するスキル
-const SEEDED = join(APP_PLUGIN_DIR, "bundled.json"); // 同梱スキルのうち、一度入れたもの
+const SEEDED = join(APP_PLUGIN_DIR, "bundled-hashes.json"); // 同梱スキルのうち一度入れたものと、そのときの中身の指紋
 const LOCAL_DIRS: { dir: string; source: LocalSkill["source"] }[] = [
   { dir: join(HOME, ".claude/skills"), source: "claude" },
   { dir: join(HOME, ".codex/skills"), source: "codex" },
@@ -93,6 +93,12 @@ export function skillFile(name: string): string | undefined {
   return LOCAL_DIRS.map(({ dir }) => join(dir, name, "SKILL.md")).find((p) => existsSync(p));
 }
 
+// スキルのフォルダ（手元にないスキルなら undefined）
+export function skillDir(name: string): string | undefined {
+  const file = skillFile(name);
+  return file && dirname(file);
+}
+
 export function hasAppSkills(): boolean {
   return skillDirs(APP_SKILLS).length > 0;
 }
@@ -152,7 +158,7 @@ async function clone(remote: string, ref: string | undefined, dest: string): Pro
 
 // GitHub からスキルのフォルダを一時的に取ってきて use に渡す。終わったら消す
 // remote はテストでローカルのリポジトリを使うための差し替え口
-async function fetchSkill<T>(input: string, remote: string | undefined, use: (f: { name: string; src: string }) => T): Promise<T> {
+export async function fetchSkill<T>(input: string, remote: string | undefined, use: (f: { name: string; src: string }) => T): Promise<T> {
   const gh = parseGithubUrl(input);
   if (!Bun.which("git")) throw new Error("git が見つかりません");
   mkdirSync(DATA, { recursive: true });
@@ -180,16 +186,60 @@ async function fetchSkill<T>(input: string, remote: string | undefined, use: (f:
 // 手元にだけあるファイル（natural-slides が保存する brand.md など）は残す
 export async function installFromGithub(input: string, remote?: string): Promise<LocalSkill> {
   return fetchSkill(input, remote, ({ name, src }) => {
-    const dest = join(APP_SKILLS, name);
-    mkdirSync(APP_SKILLS, { recursive: true });
-    // .git とシンボリックリンクは持ち込まない。Bun の cpSync は filter を付けると既存のファイルを上書きしないので force を明示する
-    cpSync(src, dest, { recursive: true, force: true, filter: (p) => basename(p) !== ".git" && !lstatSync(p).isSymbolicLink() });
-    writePluginManifest();
-    writeFileSync(SOURCES, JSON.stringify({ ...readSources(), [name]: { url: input.trim(), installedAt: new Date().toISOString() } }, null, 2) + "\n");
-    cache = null;
-    if (updates) updates = { ...updates, result: updates.result.then((r) => ({ ...r, [`${APP_PLUGIN}:${name}`]: "latest" as const })) };
-    return localSkills().find((s) => s.name === `${APP_PLUGIN}:${name}`)!;
+    const full = placeSkill(src, name, { url: input.trim(), mode: "merge" });
+    if (updates) updates = { ...updates, result: updates.result.then((r) => ({ ...r, [full]: "latest" as const })) };
+    return localSkills().find((s) => s.name === full)!;
   });
+}
+
+// SKILL.md の先頭にある name: を書き換える（別の名前で入れるとき）
+function renameInSkillFile(file: string, name: string): void {
+  const text = readFileSync(file, "utf8");
+  const m = /^---\r?\n([\s\S]*?)\r?\n---/.exec(text);
+  if (!m) return writeFileSync(file, `---\nname: ${name}\n---\n${text}`);
+  const body = /^name:.*$/m.test(m[1]!) ? m[1]!.replace(/^name:.*$/m, `name: ${name}`) : `name: ${name}\n${m[1]}`;
+  writeFileSync(file, `---\n${body}\n---${text.slice(m[0].length)}`);
+}
+
+export interface Placement {
+  url?: string; // GitHub の元。別の名前で入れるときは更新の確認から外すので使わない
+  as?: string; // 別の名前で入れる
+  mode: "new" | "merge" | "replace"; // new: 同じ名前があれば入れない / merge: 上書きし手元だけのファイルは残す / replace: 消してから入れる
+}
+
+// 受け取ったスキルのフォルダを data/skills-plugin/skills に入れ、エージェントに渡す名前（studio:名前）を返す
+export function placeSkill(src: string, name: string, p: Placement): string {
+  const target = p.as ?? name;
+  if (!SKILL_NAME.test(target)) throw new Error(`スキル名が正しくありません: ${target}`);
+  const dest = join(APP_SKILLS, target);
+  if (existsSync(dest) && p.mode === "new") throw new Error(`同じ名前のスキルがすでにあります: ${target}`);
+  if (p.mode === "replace") rmSync(dest, { recursive: true, force: true });
+  mkdirSync(APP_SKILLS, { recursive: true });
+  // .git とシンボリックリンクは持ち込まない。Bun の cpSync は filter を付けると既存のファイルを上書きしないので force を明示する
+  cpSync(src, dest, { recursive: true, force: true, filter: (f) => basename(f) !== ".git" && !lstatSync(f).isSymbolicLink() });
+  if (p.as) renameInSkillFile(join(dest, "SKILL.md"), target);
+  writePluginManifest();
+  const { [target]: _, ...rest } = readSources();
+  const url = p.as ? undefined : p.url;
+  writeFileSync(SOURCES, JSON.stringify(url ? { ...rest, [target]: { url, installedAt: new Date().toISOString() } } : rest, null, 2) + "\n");
+  cache = null;
+  return `${APP_PLUGIN}:${target}`;
+}
+
+// 同じ名前のスキルがどこにあるか。アプリに入れたものを先に見る
+export function sameNameSkill(name: string): { dir: string; where: "app" | "local" } | undefined {
+  const app = join(APP_SKILLS, name);
+  if (existsSync(join(app, "SKILL.md"))) return { dir: app, where: "app" };
+  const local = LOCAL_DIRS.map(({ dir }) => join(dir, name)).find((d) => existsSync(join(d, "SKILL.md")));
+  return local ? { dir: local, where: "local" } : undefined;
+}
+
+// 別の名前の候補（name-2, name-3 …）。どこにもない名前を選ぶ
+export function freeName(name: string): string {
+  for (let n = 2; ; n++) {
+    const candidate = `${name.slice(0, 60)}-${n}`;
+    if (!sameNameSkill(candidate)) return candidate;
+  }
 }
 
 // 入れたときと同じく .git とシンボリックリンクを除いた、ファイルごとの中身の一覧
@@ -204,7 +254,8 @@ function snapshot(dir: string): Map<string, bigint | number> {
 }
 
 // GitHub にあるファイルが、手元にすべて同じ中身であるか。手元にだけあるファイル（同梱時に足した LICENSE など）は見ない
-function sameFiles(remote: string, local: string): boolean {
+// remote のファイルがすべて local に同じ中身であるか
+export function sameFiles(remote: string, local: string): boolean {
   const mine = snapshot(local);
   return [...snapshot(remote)].every(([k, v]) => mine.get(k) === v);
 }
@@ -234,23 +285,30 @@ export function checkUpdates(refresh = false): Promise<Record<string, UpdateStat
   return updates.result;
 }
 
-// 同梱スキルを、初めて見たときだけ data/skills-plugin/skills に入れる。
-// 一度入れたものは bundled.json に残し、ユーザーが外したら次の起動で戻さない
+// フォルダの中身をまとめた指紋。同梱スキルがアプリの更新で変わったかを見るのに使う
+function dirHash(dir: string): string {
+  const entries = [...snapshot(dir)].sort(([a], [b]) => a.localeCompare(b));
+  return String(Bun.hash(entries.map(([k, v]) => `${k}:${v}`).join("\n")));
+}
+
+// 同梱スキルを data/skills-plugin/skills に入れる。初めて見たものは、まだ入っていなければ入れる。
+// 前に入れたものは、アプリの更新で中身が変わっていれば入れ直す（手元にだけあるファイルは残す）。ユーザーが外したものは戻さない
 export function seedBundledSkills(from = BUNDLED): string[] {
-  const seeded = readJson<string[]>(SEEDED, []);
-  const fresh = skillDirs(from).filter((name) => !seeded.includes(name));
-  if (!fresh.length) return [];
-  const added = fresh.filter((name) => !existsSync(join(APP_SKILLS, name)));
+  const seeded = readJson<Record<string, string>>(SEEDED, {});
+  const changed = skillDirs(from).map((name) => ({ name, hash: dirHash(join(from, name)) })).filter((b) => seeded[b.name] !== b.hash);
+  if (!changed.length) return [];
+  const installed = (name: string) => existsSync(join(APP_SKILLS, name));
+  const copied = changed.filter((b) => (Object.hasOwn(seeded, b.name) ? installed(b.name) : !installed(b.name))).map((b) => b.name);
   const origins = readJson<Record<string, { url: string }>>(join(from, "sources.json"), {});
   const now = new Date().toISOString();
   mkdirSync(APP_SKILLS, { recursive: true });
-  for (const name of added) cpSync(join(from, name), join(APP_SKILLS, name), { recursive: true });
-  const entries = Object.fromEntries(added.filter((n) => origins[n]).map((n) => [n, { url: origins[n]!.url, installedAt: now }]));
+  for (const name of copied) cpSync(join(from, name), join(APP_SKILLS, name), { recursive: true, force: true });
+  const entries = Object.fromEntries(copied.filter((n) => origins[n]).map((n) => [n, { url: origins[n]!.url, installedAt: now }]));
   writePluginManifest();
   writeFileSync(SOURCES, JSON.stringify({ ...readSources(), ...entries }, null, 2) + "\n");
-  writeFileSync(SEEDED, JSON.stringify([...seeded, ...fresh], null, 2) + "\n");
+  writeFileSync(SEEDED, JSON.stringify({ ...seeded, ...Object.fromEntries(changed.map((b) => [b.name, b.hash])) }, null, 2) + "\n");
   cache = null;
-  return added;
+  return copied;
 }
 
 export function removeAppSkill(fullName: string): void {

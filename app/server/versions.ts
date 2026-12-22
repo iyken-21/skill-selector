@@ -1,5 +1,6 @@
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, relative, sep } from "node:path";
+import { dirname, join, relative } from "node:path";
+import { toPosix } from "./workspace.ts";
 
 // 元に戻す: AI が書き換える前の中身を、作業フォルダの .studio/versions に残しておく。
 // 依頼の前に作業フォルダを丸ごと読んでおき、終わってから比べて、変わったファイルの「前」だけを保存する
@@ -35,7 +36,7 @@ export function snapshot(root: string): Snapshot {
       if (st.isDirectory()) { if (depth < MAX_DEPTH) walk(p, depth + 1); continue; }
       if (!st.isFile() || st.size > MAX_FILE || total + st.size > MAX_TOTAL) continue;
       total += st.size;
-      out.set(relative(root, p), readFileSync(p));
+      out.set(toPosix(relative(root, p)), readFileSync(p));
     }
   };
   walk(root, 0);
@@ -113,7 +114,7 @@ export function restore(root: string, id: string): Checkpoint | null {
   const cp = readManifest(root, id);
   if (!cp) throw new Error("この時点の記録は残っていません");
   const files = [...cp.changed, ...cp.created];
-  if (files.some((f) => f.startsWith("..") || f.split(sep).some(hidden))) throw new Error("記録が壊れています");
+  if (files.some((f) => f.startsWith("..") || f.split(/[\\/]/).some(hidden))) throw new Error("記録が壊れています");
   return withCheckpoint(root, files, `「${cp.label}」を元に戻す`, () => {
     for (const f of cp.changed) {
       const p = join(root, f);

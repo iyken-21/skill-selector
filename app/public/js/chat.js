@@ -15,6 +15,15 @@ function add(cls, text) {
 }
 export const note = (text, isError) => add(isError ? "meta err" : "meta", text);
 
+// 状態バーや順番待ちが出てログが縮んだとき、一番下を見ていたなら一番下のままにする
+let logHeight = log.clientHeight;
+new ResizeObserver(() => {
+  const shrunk = logHeight - log.clientHeight;
+  logHeight = log.clientHeight;
+  const gap = log.scrollHeight - log.clientHeight - log.scrollTop;
+  if (shrunk > 0 && gap - shrunk < 30) log.scrollTop = log.scrollHeight;
+}).observe(log);
+
 // 返答の中のファイル名（`a.html` など）のうち、作業フォルダにあるものを開けるリンクにする
 async function linkFiles() {
   const files = await refreshFiles();
@@ -36,11 +45,12 @@ log.addEventListener("click", (e) => {
   if (say) {
     input.value = say;
     renderComposer();
+    renderSendButton();
     input.focus();
   }
 });
 
-// 停止すると記録の知らせは届かないので、サーバーが残した記録を少し待ってから探す
+// 取り下げると記録の知らせは届かないので、サーバーが残した記録を少し待ってから探す
 async function offerUndoAfterStop(since) {
   await new Promise((r) => setTimeout(r, 1500));
   try {
@@ -178,6 +188,7 @@ export async function saveHistory() {
 // 履歴から選んだ会話を、続きから頼める状態に戻す（作業フォルダは呼ぶ側で戻しておく）
 export function resumeConversation(entry) {
   clearCrew();
+  clearQueue();
   session.set(entry.engine, entry.sessionId);
   localStorage.setItem(HISTORY_KEY, entry.id);
   log.innerHTML = "";
@@ -193,6 +204,7 @@ export function resetConversation(message) {
   localStorage.removeItem(HISTORY_KEY);
   localStorage.removeItem(LOG_KEY);
   clearCrew();
+  clearQueue();
   log.innerHTML = "";
   if (message) note(message);
   else showGuide();
@@ -292,41 +304,102 @@ function handle(ev, ctx) {
   }
 }
 
+// 応答中に頼んだことは順番待ちにし、いまの作業が終わったら同じ会話の続きとして順に送る。
+// 取り下げたときは、続きを送るか取り消すかを選べるように止めておく
+const queue = [];
+let paused = false;
+
+function renderQueue() {
+  const box = $("queue");
+  box.hidden = !queue.length;
+  box.replaceChildren();
+  if (!queue.length) return;
+  const head = el("div", "queue-head", paused ? `順番待ち ${queue.length} 件（取り下げたので止めています）` : `順番待ち ${queue.length} 件（いまの作業のあとに順に送ります）`);
+  if (paused) {
+    const go = el("button", "link", "続きを送る");
+    go.type = "button";
+    go.addEventListener("click", () => { paused = false; next(); });
+    head.append(" ", go);
+  }
+  box.append(head);
+  queue.forEach((q, i) => {
+    const row = el("div", "queued");
+    row.append(el("span", "queued-text", q.label));
+    const x = el("button", "", "×");
+    x.type = "button";
+    x.title = "この依頼を取り消す";
+    x.addEventListener("click", () => { queue.splice(i, 1); renderQueue(); });
+    row.append(x);
+    box.append(row);
+  });
+}
+
+function clearQueue() {
+  queue.length = 0;
+  paused = false;
+  renderQueue();
+}
+
+function next() {
+  if (state.running || paused || !queue.length) return renderQueue();
+  const q = queue.shift();
+  renderQueue();
+  state.selection = q.selection;
+  state.recipe = q.recipe;
+  send(q.args);
+}
+
+// 送るボタン: 応答中に書いた依頼は順番待ちに足す（止めるのは状態バーの「取り下げる」）
+function renderSendButton() {
+  $("send").textContent = state.running && (input.value.trim() || state.recipe) ? "順番待ちに足す" : "送る";
+}
+
 // 依頼を送り、返ってくる行（NDJSON）を順に表示する
-export async function send({ message = "", remake, review, taste, openWhenReady } = {}) {
-  if (state.running) return;
+export async function send(args = {}) {
+  const { message = "", remake, review, taste, openWhenReady } = args;
   const summary = taste ? `テイストを試す: ${taste.file}（${taste.label}）${taste.extra ? "\n要望: " + taste.extra : ""}`
     : remake ? `作り直し: ${remake.base} → ${remake.recipeLabel}${remake.theme ? " / " + remake.theme : ""}`
     : review ? `添削${review.qa ? "と想定問答集" : ""}: ${review.file}（${review.labels.join("・")}）${review.context ? "\n前提: " + review.context : ""}`
     : message || "（このレシピの手順で整える）";
   const tags = [state.recipe && `レシピ: ${state.recipe.label}`, state.selection && `選択: ${state.selection.label ?? state.selection.selector}`].filter(Boolean);
-  add("user", summary + (tags.length ? `\n[${tags.join(" / ")}]` : ""));
+  const label = summary + (tags.length ? `\n[${tags.join(" / ")}]` : "");
+  if (state.running) {
+    queue.push({ args: { ...args, file: args.file ?? currentFile() }, selection: state.selection, recipe: state.recipe, label });
+    state.selection = null;
+    state.recipe = null;
+    emit("selection");
+    renderComposer();
+    renderSendButton();
+    return renderQueue();
+  }
+  add("user", label);
   if (openWhenReady) expectFile(openWhenReady);
   const { engine, id } = session.get();
   state.running = new AbortController();
-  $("send").textContent = "停止";
+  renderSendButton();
   status.start("依頼を送りました");
   const ctx = { engine, current: null, review };
   const startedAt = Date.now();
   if (review) startCrew(review);
   try {
-    const res = await fetch("/chat", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message,
-        sessionId: id,
-        engine,
-        file: currentFile() || undefined,
-        selection: state.selection ?? undefined,
-        recipe: taste ? undefined : state.recipe?.id,
-        remake: remake && { base: remake.base, recipe: remake.recipe, theme: remake.theme, extra: remake.extra },
-        review: review && { file: review.file, reviewers: review.reviewers, context: review.context, qa: review.qa },
-        taste: taste && { file: taste.file, theme: taste.theme, extra: taste.extra },
-        design: designFor({ remake, taste }),
-      }),
-      signal: state.running.signal,
+    const body = JSON.stringify({
+      message,
+      sessionId: id,
+      engine,
+      file: (args.file ?? currentFile()) || undefined,
+      selection: state.selection ?? undefined,
+      recipe: taste ? undefined : state.recipe?.id,
+      remake: remake && { base: remake.base, recipe: remake.recipe, theme: remake.theme, extra: remake.extra },
+      review: review && { file: review.file, reviewers: review.reviewers, context: review.context, qa: review.qa },
+      taste: taste && { file: taste.file, theme: taste.theme, extra: taste.extra },
+      design: designFor({ remake, taste }),
     });
+    // 選択とレシピはこの依頼に渡したので外す。応答中に選び直せば、次の依頼に使える
+    state.selection = null;
+    state.recipe = null;
+    emit("selection");
+    renderComposer();
+    const res = await fetch("/chat", { method: "POST", headers: { "Content-Type": "application/json" }, body, signal: state.running.signal });
     if (!res.ok) throw new Error(await res.text());
     const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
     let buf = "";
@@ -342,23 +415,22 @@ export async function send({ message = "", remake, review, taste, openWhenReady 
   } catch (e) {
     ctx.failed = true;
     if (e.name === "AbortError") {
-      note("停止しました");
+      note("取り下げました");
+      paused = queue.length > 0;
       offerUndoAfterStop(startedAt);
     }
     else note(e.message || String(e), true);
   } finally {
     state.running = null;
     status.stop();
-    $("send").textContent = "送る";
-    state.selection = null;
-    state.recipe = null;
-    emit("selection");
     renderComposer();
+    renderSendButton();
     if (ctx.checkpoint) addUndo(ctx.checkpoint.id, ctx.checkpoint.files, ctx.failed ? [] : nextSteps({ remake, review, taste }));
     if (review) finishCrew({ summary: ctx.current ? ctx.raw : "", failed: ctx.failed, review });
     saveLog();
     saveHistory();
     emit("chat:done");
+    next();
   }
 }
 
@@ -366,6 +438,7 @@ export function setDraft(text, recipe) {
   state.recipe = recipe ?? null;
   input.value = text;
   renderComposer();
+  renderSendButton();
   input.focus();
   $("form").classList.remove("flash");
   void $("form").offsetWidth;
@@ -376,13 +449,15 @@ export function setDraft(text, recipe) {
 export function initChat() {
   $("form").addEventListener("submit", (e) => {
     e.preventDefault();
-    if (state.running) return state.running.abort();
     const text = input.value.trim();
     if (!text && !state.recipe) return;
     if (!submit(text)) return;
     input.value = "";
     renderComposer();
+    renderSendButton();
   });
+  input.addEventListener("input", renderSendButton);
+  $("stopRun").addEventListener("click", () => state.running?.abort());
   input.addEventListener("keydown", (e) => {
     if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("form").requestSubmit();
     else if (!input.value && previewKey(e)) e.preventDefault();

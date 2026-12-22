@@ -74,6 +74,24 @@ describe("同梱スキル", () => {
     expect(seedBundledSkills(from)).toEqual([]);
     expect(localSkills().some((x) => x.name === "studio:gamma")).toBe(false);
   });
+  test("アプリの更新で中身が変わったら入れ直し、手元にだけあるファイルは残す。外したものは戻さない", () => {
+    const from = mkdtempSync(join(tmpdir(), "bundled-"));
+    mkdirSync(join(from, "delta"));
+    mkdirSync(join(from, "eps"));
+    writeFileSync(join(from, "delta", "SKILL.md"), "---\nname: delta\n---\n版 1\n");
+    writeFileSync(join(from, "eps", "SKILL.md"), "---\nname: eps\n---\n版 1\n");
+    expect(seedBundledSkills(from).sort()).toEqual(["delta", "eps"]);
+    const dir = join(APP_PLUGIN_DIR, "skills", "delta");
+    writeFileSync(join(dir, "brand.md"), "手元のメモ");
+    removeAppSkill("studio:eps");
+    expect(seedBundledSkills(from)).toEqual([]);
+    writeFileSync(join(from, "delta", "SKILL.md"), "---\nname: delta\n---\n版 2\n");
+    writeFileSync(join(from, "eps", "SKILL.md"), "---\nname: eps\n---\n版 2\n");
+    expect(seedBundledSkills(from)).toEqual(["delta"]);
+    expect(readFileSync(join(dir, "SKILL.md"), "utf8")).toContain("版 2");
+    expect(readFileSync(join(dir, "brand.md"), "utf8")).toBe("手元のメモ");
+    expect(existsSync(join(APP_PLUGIN_DIR, "skills", "eps"))).toBe(false);
+  });
 });
 
 describe("スキルの更新", () => {

@@ -1,7 +1,5 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { Reviewer } from "./catalog.ts";
-import { HOME, getWorkDir } from "./workspace.ts";
+import { writeToDownloads } from "./workspace.ts";
 
 // 添削者をほかの人と分け合うためのファイルの形
 export const TEMPLATE_FORMAT = "studio-reviewers";
@@ -60,14 +58,9 @@ export function importReviewers(base: Reviewer[], mine: Reviewer[], incoming: Sh
   return { reviewers: list, added, updated, skipped };
 }
 
-// ダウンロードのフォルダに書き出す（なければ作業フォルダ）。同じ名前があれば番号を付ける
-export async function writeTemplate(list: Reviewer[]): Promise<string> {
-  const downloads = join(HOME, "Downloads");
-  const dir = existsSync(downloads) ? downloads : getWorkDir();
+// 書き出す。1 人だけなら名前をファイル名に入れる
+export function writeTemplate(list: Reviewer[]): Promise<string> {
   const only = list.length === 1 ? list[0] : undefined;
   const stem = only ? `添削者-${only.label.replace(/[\\/:*?"<>|\s]+/g, "-")}` : "添削者";
-  let path = join(dir, `${stem}.reviewers.json`);
-  for (let n = 2; existsSync(path); n++) path = join(dir, `${stem} (${n}).reviewers.json`);
-  await Bun.write(path, JSON.stringify(toTemplate(list), null, 2) + "\n");
-  return path;
+  return writeToDownloads(stem, ".reviewers.json", toTemplate(list));
 }

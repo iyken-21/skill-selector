@@ -82,7 +82,7 @@ function updateDialog() {
   $("lkFile").textContent = file || "未選択";
   $("lkNotHtml").hidden = html;
   $("lkOut").textContent = html ? tasteOutput(file) : "—";
-  $("lkTry").disabled = !html || Boolean(state.running);
+  $("lkTry").disabled = !html;
   $("lkSave").disabled = !html;
   if (!$("lkName").value && html) $("lkName").value = file.split("/").pop().replace(/\.html?$/i, "").slice(0, 40);
   fillStyles();
@@ -168,6 +168,8 @@ async function decide(action) {
 export function initLook() {
   searchable($("lkStyle"));
   $("lookBtn").addEventListener("click", openLook);
+  $("tasteBtn").addEventListener("click", openLook);
+  on("file", () => { $("tasteBtn").hidden = !isHtml(currentFile()); });
   $("lkTry").addEventListener("click", tryTaste);
   $("lkSave").addEventListener("click", saveDesign);
   $("tsOriginal").addEventListener("click", () => pair && loadFile(pair.original, true));

@@ -12,7 +12,9 @@ export interface EngineChoice {
 export interface Settings {
   engine: EngineId;
   engines: Record<EngineId, EngineChoice>;
-  skills: { disabled: string[]; extra: string[]; always: string[] }; // 外すもの・足すもの・どの依頼でも使うもの
+  // 外すもの・足すもの・どの依頼でも使うもの。knownAlways は既定の「いつも使う」のうち、もう加えたもの
+  // （アプリの更新で既定が増えたら、まだ加えていないものだけを足す。外したものは戻さない）
+  skills: { disabled: string[]; extra: string[]; always: string[]; knownAlways: string[] };
   recipes: Record<string, string[]>; // レシピの steps を差し替えたもの（id → スキル名）
   reviewers: Reviewer[]; // 自分で足した添削者と、同梱の添削者を書き換えたもの（同じ id なら差し替え）
 }
@@ -22,7 +24,7 @@ const FILE = process.env.STUDIO_SETTINGS ?? join(DATA_DIR, "settings.json");
 export const DEFAULT_SETTINGS: Settings = {
   engine: "claude",
   engines: { claude: { model: "", effort: "" }, codex: { model: "", effort: "" } },
-  skills: { disabled: [], extra: [], always: ["yomiyasu"] },
+  skills: { disabled: [], extra: [], always: ["yomiyasu"], knownAlways: ["yomiyasu"] },
   recipes: {},
   reviewers: [],
 };
@@ -89,13 +91,17 @@ export function parseSettings(input: unknown, recipeIds: string[]): Settings {
     if (!recipeIds.includes(id)) throw new Error(`知らないレシピです: ${id}`);
     recipes[id] = names(steps, `レシピ ${id}`);
   }
+  const defaults = DEFAULT_SETTINGS.skills.always;
+  const known = names(skillsIn.knownAlways ?? [], "加えた既定のスキル");
+  const always = names(skillsIn.always ?? defaults, "いつも使うスキル");
   return {
     engine: engine as EngineId,
     engines,
     skills: {
       disabled: names(skillsIn.disabled ?? [], "外すスキル"),
       extra: names(skillsIn.extra ?? [], "足すスキル"),
-      always: names(skillsIn.always ?? DEFAULT_SETTINGS.skills.always, "いつも使うスキル"),
+      always: [...new Set([...always, ...defaults.filter((n) => !known.includes(n))])],
+      knownAlways: defaults,
     },
     recipes,
     reviewers: parseReviewers(input.reviewers ?? []),

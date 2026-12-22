@@ -13,7 +13,7 @@ export const folderFiles = () => files;
 export const expectFile = (file) => { pendingOpen = file; };
 
 // 資料から作った副産物（添削のまとめ・想定問答集・解説シート）
-const isDerived = (f) => /\.(review|qa)\.md$|\.explain\.html$/i.test(f);
+export const isDerived = (f) => /\.(review|qa)\.md$|\.explain\.html$/i.test(f);
 
 // ファイルがないときは「何をしますか？」を出す
 function showStart(on) {
@@ -55,6 +55,7 @@ export function loadFile(file, keepScroll) {
   frame.onload = () => {
     try { frame.contentWindow.scrollTo(0, y); } catch {}
     attachPicker();
+    emit("preview");
   };
   frame.src = "/preview/" + current.split("/").map(encodeURIComponent).join("/") + "?t=" + Date.now();
 }
@@ -203,14 +204,20 @@ function startEdit(node) {
 
 // 入力欄が空のときの ← → などは、プレビューのページへ回す（スライド送りなど）。以降のキーもページに届くよう、フォーカスも移す
 const PAGE_KEYS = ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "PageUp", "PageDown"];
+const KEY_CODES = { PageUp: 33, PageDown: 34, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 };
 export function previewKey(e) {
   if (!PAGE_KEYS.includes(e.key) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.isComposing) return false;
+  return pressKey(e.key);
+}
+
+// プレビューのページへキーを押したことにする
+export function pressKey(key) {
   try {
     const win = frame.contentWindow;
     const doc = frame.contentDocument;
     if (!win || !doc?.body) return false;
     win.focus();
-    const init = { key: e.key, code: e.code, keyCode: e.keyCode, which: e.which, bubbles: true, cancelable: true };
+    const init = { key, code: key, keyCode: KEY_CODES[key], which: KEY_CODES[key], bubbles: true, cancelable: true };
     const target = doc.activeElement ?? doc.body;
     target.dispatchEvent(new win.KeyboardEvent("keydown", init));
     target.dispatchEvent(new win.KeyboardEvent("keyup", init));
@@ -251,17 +258,9 @@ function attachPicker() {
     e.preventDefault();
     e.stopPropagation();
     if (e.detail > 1) return; // ダブルクリックの二度目では選び直さない
-    const target = e.target;
-    const again = target.classList.contains("__app_picked");
+    if (!e.target.classList.contains("__app_picked")) return pick(e.target);
     clearPicked();
-    if (again) state.selection = null;
-    else {
-      target.classList.add("__app_picked");
-      const html = stripMarks(target.outerHTML);
-      state.selection = { selector: cssPath(target), html: html.length > 1500 ? html.slice(0, 1500) + "…" : html, label: describe(target) };
-      localStorage.setItem("app.peekSeen", "1");
-      $("peek").hidden = true;
-    }
+    state.selection = null;
     onPicked?.();
   }, true);
   doc.addEventListener("dblclick", (e) => {
@@ -270,6 +269,24 @@ function attachPicker() {
     e.stopPropagation();
     startEdit(e.target);
   }, true);
+}
+
+function pick(target) {
+  clearPicked();
+  target.classList.add("__app_picked");
+  const html = stripMarks(target.outerHTML);
+  state.selection = { selector: cssPath(target), html: html.length > 1500 ? html.slice(0, 1500) + "…" : html, label: describe(target) };
+  localStorage.setItem("app.peekSeen", "1");
+  $("peek").hidden = true;
+  onPicked?.();
+}
+
+// 吹き出しなど、プレビューの外から要素を直す対象にする。選べない部品の中なら、外側の要素を選ぶ
+export function pickNode(node) {
+  const doc = node.ownerDocument;
+  let n = node;
+  while (n && !pickable(doc, n)) n = n.parentElement;
+  if (n) pick(n);
 }
 
 function clearPicked() {

@@ -1,5 +1,5 @@
-import { $, api, el, emit, state } from "./core.js";
-import { currentFile } from "./preview.js";
+import { $, api, el, emit, on, state } from "./core.js";
+import { currentFile, isDerived } from "./preview.js";
 import { send, note } from "./chat.js";
 import { bot, botColor } from "./crew.js";
 
@@ -41,7 +41,7 @@ function update() {
   $("rvFile").textContent = f || "未選択";
   $("rvOut").textContent = f ? outputName(f) : "—";
   $("rvQaOut").textContent = f ? qaName(f) : "—";
-  const why = !f ? "先に添削するファイルを開いてください" : !picked.size ? "添削者を 1 人以上選んでください" : state.running ? "いまの作業が終わると始められます" : "";
+  const why = !f ? "先に添削するファイルを開いてください" : !picked.size ? "添削者を 1 人以上選んでください" : "";
   $("rvWhy").textContent = why;
   $("rvRun").disabled = Boolean(why);
   $("rvRun").textContent = picked.size ? `${picked.size} 人で添削する` : "添削する";
@@ -202,6 +202,9 @@ export function reviewRequest(file, context, qa = localStorage.getItem(QA_KEY) =
 }
 
 export function initReview() {
+  // ツールバーの「添削」: 資料を開いているときだけ出す（添削の結果のファイルは除く）
+  $("reviewBtn").addEventListener("click", openReview);
+  on("file", () => { const f = currentFile(); $("reviewBtn").hidden = !f || isDerived(f); });
   $("rdSave").addEventListener("click", saveEditor);
   $("rdRemove").addEventListener("click", removeEditor);
   $("rdExport").addEventListener("click", () => exportReviewers([editing.id], $("rdError")));

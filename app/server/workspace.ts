@@ -1,4 +1,4 @@
-import { watch, mkdirSync, readdirSync, statSync, type FSWatcher } from "node:fs";
+import { existsSync, watch, mkdirSync, readdirSync, statSync, type FSWatcher } from "node:fs";
 import { resolve, join, relative, sep, dirname, basename } from "node:path";
 import { homedir } from "node:os";
 import { ROOT } from "./paths.ts";
@@ -13,6 +13,18 @@ const LIST_DEPTH = 3;
 const PROJECTS_ROOT = resolve(process.env.STUDIO_WORK ?? join(ROOT, "work"));
 
 export const inside = (root: string, p: string) => p === root || p.startsWith(root + sep);
+
+// ほかの人に渡すファイルをダウンロードのフォルダに書き出す（なければ作業フォルダ）。同じ名前があれば番号を付ける
+export async function writeToDownloads(stem: string, ext: string, data: unknown): Promise<string> {
+  const downloads = join(HOME, "Downloads");
+  const dir = existsSync(downloads) ? downloads : getWorkDir();
+  let path = join(dir, `${stem}${ext}`);
+  for (let n = 2; existsSync(path); n++) path = join(dir, `${stem} (${n})${ext}`);
+  await Bun.write(path, JSON.stringify(data, null, 2) + "\n");
+  return path;
+}
+// 画面とやりとりするパスは OS によらず / で区切る（Windows の \ を画面側で扱わなくて済むように）
+export const toPosix = (p: string) => p.split(sep).join("/");
 const hidden = (name: string) => name.startsWith(".") || name === "node_modules";
 
 let workDir = PROJECTS_ROOT;
@@ -26,7 +38,7 @@ function setWorkDir(dir: string) {
   mkdirSync(workDir, { recursive: true });
   watcher?.close();
   watcher = watch(workDir, { recursive: true }, (_ev, name) => {
-    if (name && !name.split(sep).some(hidden)) onChange(name);
+    if (name && !name.split(sep).some(hidden)) onChange(toPosix(name));
   });
 }
 
@@ -42,7 +54,7 @@ export function listFiles(): string[] {
       if (hidden(name)) continue;
       const p = join(dir, name);
       if (statSync(p).isDirectory()) depth < LIST_DEPTH && walk(p, depth + 1);
-      else if (LIST_EXT.test(name)) out.push(relative(workDir, p));
+      else if (LIST_EXT.test(name)) out.push(toPosix(relative(workDir, p)));
     }
   };
   walk(workDir, 0);
