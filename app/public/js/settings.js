@@ -32,9 +32,11 @@ function statusText(st, canLogin) {
 
 // ブラウザでログインしてもらい、終わったら状態を調べ直す
 function loginButton(info) {
-  const box = el("div", "field");
   const btn = el("button", "", "ブラウザでログインする");
-  const note = el("div", "note", `ブラウザが開きます。${info.label} で使っているアカウントでログインしてください`);
+  const buttons = el("div", "row-buttons");
+  buttons.append(btn);
+  const box = field("ログイン", buttons, `ブラウザが開きます。${info.label} で使っているアカウントでログインしてください`);
+  const note = box.querySelector(".note");
   btn.onclick = async () => {
     btn.disabled = true;
     note.textContent = "ブラウザでログインを済ませてください。終わると、ここが自動で切り替わります";
@@ -47,7 +49,6 @@ function loginButton(info) {
       note.textContent = e.message;
     }
   };
-  box.append(btn, note);
   return box;
 }
 
@@ -119,7 +120,7 @@ function renderEngines() {
     radio.disabled = !info.status.installed;
     radio.onchange = () => { draft = { ...draft, engine: info.id }; renderEngines(); };
     const st = statusText(info.status, info.canLogin);
-    top.append(radio, el("b", "", info.label), el("span", "status" + (st.ng ? " ng" : ""), st.text));
+    top.append(radio, el("b", "", info.label), el("span", "engine-state" + (st.ng ? " ng" : ""), st.text));
     card.append(top);
     if (info.status.installed && !info.status.loggedIn && info.canLogin) card.append(loginButton(info));
     const where = pathField(info);
@@ -137,7 +138,7 @@ function renderEngines() {
     }
     panel.append(card);
   }
-  const again = el("button", "ghost", "状態を調べ直す");
+  const again = el("button", "engine-again", "状態を調べ直す");
   again.onclick = async () => { panel.prepend(el("p", "msg meta", "調べています…")); await loadEngines(true); renderEngines(); };
   panel.append(again);
 }

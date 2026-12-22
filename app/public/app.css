@@ -333,8 +333,9 @@ main:has(#crew:not([hidden])) { grid-template-columns: 400px 1fr 380px; }
 .engine-card.selected { border-color: var(--accent); background: #fafaff; }
 .engine-card .top { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
 .engine-card .top b { flex: 1; }
-.engine-card .status { font-size: 12px; color: var(--muted); }
-.engine-card .status.ng { color: var(--danger); }
+.engine-state { font-size: 12px; color: var(--muted); }
+.engine-state.ng { color: var(--danger); }
+.engine-again { margin-top: 4px; }
 .engine-card .field { margin: 8px 0 0; }
 .add-row { display: flex; gap: 8px; margin-top: 8px; }
 .add-row input { flex: 1; }
