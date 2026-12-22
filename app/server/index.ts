@@ -2,7 +2,7 @@ import { join, extname } from "node:path";
 import { readFileSync } from "node:fs";
 import { checkRequest } from "./guard.ts";
 import { chat } from "./chat.ts";
-import { ENGINES, ENGINE_IDS, engineInfo } from "./engines/index.ts";
+import { ENGINES, ENGINE_IDS, engineInfo, type EngineId } from "./engines/index.ts";
 import { baseReviewers, recipeIds, resolveCatalog } from "./catalog.ts";
 import { importReviewers, parseTemplate, writeTemplate } from "./reviewers.ts";
 import { checkUpdates, installFromGithub, localSkills, removeAppSkill, seedBundledSkills } from "./skills.ts";
@@ -45,8 +45,15 @@ async function config(): Promise<Response> {
 }
 
 async function engines(refresh: boolean): Promise<Response> {
-  const list = await Promise.all(ENGINE_IDS.map(async (id) => ({ id, label: ENGINES[id].label, ...(await engineInfo(id, refresh)) })));
+  const list = await Promise.all(ENGINE_IDS.map(async (id) => ({ id, label: ENGINES[id].label, canLogin: Boolean(ENGINES[id].login), ...(await engineInfo(id, refresh)) })));
   return Response.json(list);
+}
+
+async function login(body: unknown): Promise<Response> {
+  const id = (body as { id?: unknown } | undefined)?.id;
+  const engine = ENGINE_IDS.includes(id as EngineId) ? ENGINES[id as EngineId] : undefined;
+  if (!engine?.login) return text("このエンジンはここからログインできません", 400);
+  return (await engine.login()) ? Response.json({ ok: true }) : text("ログインできませんでした。もう一度試してください", 500);
 }
 
 async function putSettings(body: unknown): Promise<Response> {
@@ -137,6 +144,7 @@ const server = Bun.serve({
     switch (route) {
       case "GET /config": return config();
       case "GET /engines": return engines(url.searchParams.has("refresh"));
+      case "POST /engines/login": return login(await readJson(req));
       case "GET /skills/local": return Response.json(localSkills());
       case "GET /skills/updates": return Response.json(await checkUpdates(url.searchParams.has("refresh")));
       case "POST /skills/install": { const body = await readJson(req); return skillAction(() => installFromGithub(field(body, "url"))); }

@@ -1,13 +1,14 @@
 import { query, type EffortLevel, type PermissionResult, type SDKMessage } from "@anthropic-ai/claude-agent-sdk";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { capture, shorten } from "./exec.ts";
+import { claudeBin } from "./claude-bin.ts";
 import { APP_PLUGIN_DIR, hasAppSkills } from "../skills.ts";
 import type { Engine, EngineEvent, EngineStatus, ModelOption, RunOptions } from "./types.ts";
 import { IN_APP } from "../paths.ts";
 
 // Claude Code（Agent SDK）。ログインは利用者の Claude Code と共有する
 // アプリとして動くときは SDK 同梱の本体（約 400MB）を入れず、利用者が入れた claude を使う
-const executable = () => (IN_APP ? (Bun.which("claude") ?? undefined) : undefined);
+const executable = () => (IN_APP ? (claudeBin() ?? undefined) : undefined);
 
 const ALLOWED_TOOLS = ["Read", "Write", "Edit", "Glob", "Grep", "Bash", "WebFetch", "WebSearch", "Skill"];
 
@@ -34,7 +35,7 @@ export function decidePermission(tool: string, input: Record<string, unknown>, c
 type AuthStatus = { loggedIn?: boolean; authMethod?: string; subscriptionType?: string };
 
 async function authStatus(): Promise<AuthStatus | null> {
-  const auth = await capture(["claude", "auth", "status", "--json"]);
+  const auth = await capture([claudeBin() ?? "claude", "auth", "status", "--json"]);
   try { return JSON.parse(auth.out) as AuthStatus; } catch { return null; }
 }
 
@@ -48,7 +49,7 @@ async function runEnv(): Promise<Record<string, string | undefined> | undefined>
 }
 
 async function status(): Promise<EngineStatus> {
-  const [ver, a] = await Promise.all([capture(["claude", "--version"]), authStatus()]);
+  const [ver, a] = await Promise.all([capture([claudeBin() ?? "claude", "--version"]), authStatus()]);
   if (!ver.ok) return { installed: false, loggedIn: Boolean(process.env.ANTHROPIC_API_KEY) };
   const version = ver.out.split(" ")[0];
   if (!a) return { installed: true, version, loggedIn: false };
@@ -163,4 +164,16 @@ async function* run(o: RunOptions): AsyncIterable<EngineEvent> {
   }
 }
 
-export const claude: Engine = { id: "claude", label: "Claude Code", status, models, run };
+// ブラウザでログインしてもらう。ターミナルを開けない人向け。ブラウザで済ませると終わる
+const LOGIN_TIMEOUT_MS = 10 * 60_000;
+async function login(): Promise<boolean> {
+  const bin = claudeBin();
+  if (!bin) return false;
+  const proc = Bun.spawn([bin, "auth", "login", "--claudeai"], { stdin: "ignore", stdout: "ignore", stderr: "ignore" });
+  const timer = setTimeout(() => proc.kill(), LOGIN_TIMEOUT_MS);
+  const code = await proc.exited;
+  clearTimeout(timer);
+  return code === 0;
+}
+
+export const claude: Engine = { id: "claude", label: "Claude Code", status, models, run, login };

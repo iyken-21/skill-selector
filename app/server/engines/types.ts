@@ -49,4 +49,5 @@ export interface Engine {
   status(): Promise<EngineStatus>;
   models(): Promise<ModelOption[]>;
   run(opts: RunOptions): AsyncIterable<EngineEvent>;
+  login?(): Promise<boolean>; // ブラウザでログインする。終わるまで待つ
 }

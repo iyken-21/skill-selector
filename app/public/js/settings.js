@@ -24,10 +24,31 @@ export function engineSummary() {
   return { text: `${label} · ${model?.label ?? (choice.model || "既定のモデル")}${choice.effort ? " · " + choice.effort : ""}`, ok };
 }
 
-function statusText(st) {
+function statusText(st, canLogin) {
   if (!st.installed) return { text: "インストールされていません", ng: true };
-  if (!st.loggedIn) return { text: `v${st.version ?? "?"} · ログインしていません（ターミナルでログインしてください）`, ng: true };
+  if (!st.loggedIn) return { text: `v${st.version ?? "?"} · ログインしていません${canLogin ? "" : "（ターミナルでログインしてください）"}`, ng: true };
   return { text: `v${st.version ?? "?"} · ログイン済み${st.account ? "（" + st.account + "）" : ""}`, ng: false };
+}
+
+// ブラウザでログインしてもらい、終わったら状態を調べ直す
+function loginButton(info) {
+  const box = el("div", "field");
+  const btn = el("button", "ghost", "ブラウザでログインする");
+  const note = el("div", "note", `ブラウザが開きます。${info.label} で使っているアカウントでログインしてください`);
+  btn.onclick = async () => {
+    btn.disabled = true;
+    note.textContent = "ブラウザでログインを済ませてください。終わると、ここが自動で切り替わります";
+    try {
+      await api.post("/engines/login", { id: info.id });
+      await loadEngines(true);
+      renderEngines();
+    } catch (e) {
+      btn.disabled = false;
+      note.textContent = e.message;
+    }
+  };
+  box.append(btn, note);
+  return box;
 }
 
 function select(options, value, onChange) {
@@ -59,9 +80,10 @@ function renderEngines() {
     radio.checked = draft.engine === info.id;
     radio.disabled = !info.status.installed;
     radio.onchange = () => { draft = { ...draft, engine: info.id }; renderEngines(); };
-    const st = statusText(info.status);
+    const st = statusText(info.status, info.canLogin);
     top.append(radio, el("b", "", info.label), el("span", "status" + (st.ng ? " ng" : ""), st.text));
     card.append(top);
+    if (info.status.installed && !info.status.loggedIn && info.canLogin) card.append(loginButton(info));
     if (info.status.installed) {
       const setChoice = (patch) => {
         draft = { ...draft, engines: { ...draft.engines, [info.id]: { ...choice, ...patch } } };
