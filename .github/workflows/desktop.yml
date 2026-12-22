@@ -1,7 +1,7 @@
 name: desktop
 
 # 配布用のビルド。Actions の画面から手で動かすと、tauri.conf.json の version で
-# 公開リポジトリ（RELEASE_REPO）にリリースを作る。配ったアプリは起動時にその latest.json を見て更新する。
+# このリポジトリにリリースを作る。配ったアプリは起動時にその latest.json を見て更新する。
 # 「試作版」に印を付けて動かすと、Windows 版だけを作って Actions の成果物に置く（リリースも署名もしない）
 on:
   workflow_dispatch:
@@ -12,8 +12,11 @@ on:
         default: false
 
 env:
-  RELEASE_REPO: iyken-21/studio-releases
-  GH_TOKEN: ${{ secrets.RELEASE_TOKEN }}
+  RELEASE_REPO: ${{ github.repository }}
+  GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+permissions:
+  contents: write
 
 defaults:
   run:
@@ -78,7 +81,7 @@ jobs:
 
           2 回目からは、起動したときに新しい版があれば「更新する」を押すだけで入れ替わります。
           EOF
-          gh release create "v$V" --repo "$RELEASE_REPO" --draft --title "Studio v$V" --notes-file notes.md
+          gh release create "v$V" --repo "$RELEASE_REPO" --target "$GITHUB_SHA" --draft --title "Studio v$V" --notes-file notes.md
 
   build:
     needs: draft
