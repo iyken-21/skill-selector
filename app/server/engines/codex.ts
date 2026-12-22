@@ -49,7 +49,8 @@ export function parseCodexLine(line: string, cwd: string): EngineEvent[] {
   } catch {
     return [];
   }
-  const rel = (p: string) => p.replace(cwd + sep, "");
+  // Windows では区切りが \ と / のどちらで来ても作業フォルダからの相対にする
+  const rel = (p: string) => ([sep, "/"].some((s) => p.startsWith(cwd + s)) ? p.slice(cwd.length + 1) : p);
   const item = ev.item;
   switch (ev.type) {
     case "thread.started":
