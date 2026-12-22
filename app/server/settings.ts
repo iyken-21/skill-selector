@@ -1,12 +1,14 @@
 import { mkdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { ENGINE_IDS, type EngineId } from "./engines/index.ts";
+import { setChosenBins } from "./engines/claude-bin.ts";
 import { DATA_DIR } from "./paths.ts";
 import type { Reviewer } from "./catalog.ts";
 
 export interface EngineChoice {
   model: string; // 空なら各エンジンの既定
   effort: string; // 空なら既定
+  path: string; // 利用者が選んだ本体の場所。空なら自動で探す
 }
 
 export interface Settings {
@@ -23,7 +25,7 @@ const FILE = process.env.STUDIO_SETTINGS ?? join(DATA_DIR, "settings.json");
 
 export const DEFAULT_SETTINGS: Settings = {
   engine: "claude",
-  engines: { claude: { model: "", effort: "" }, codex: { model: "", effort: "" } },
+  engines: { claude: { model: "", effort: "", path: "" }, codex: { model: "", effort: "", path: "" } },
   skills: { disabled: [], extra: [], always: ["yomiyasu"], knownAlways: ["yomiyasu"] },
   recipes: {},
   reviewers: [],
@@ -81,7 +83,9 @@ export function parseSettings(input: unknown, recipeIds: string[]): Settings {
       const effort = typeof c.effort === "string" ? c.effort : "";
       if (model && !NAME.test(model)) throw new Error("モデル名が正しくありません");
       if (!EFFORT.test(effort)) throw new Error("推論の強さの指定が正しくありません");
-      return [id, { model, effort }];
+      const path = typeof c.path === "string" ? c.path.trim() : "";
+      if (path && (!isAbsolute(path) || path.length > 1000 || /[\0\r\n]/.test(path))) throw new Error("本体の場所が正しくありません");
+      return [id, { model, effort, path }];
     }),
   ) as Record<EngineId, EngineChoice>;
   const skillsIn = isObj(input.skills) ? input.skills : {};
@@ -108,7 +112,13 @@ export function parseSettings(input: unknown, recipeIds: string[]): Settings {
   };
 }
 
-export async function loadSettings(recipeIds: string[]): Promise<Settings> {
+// エンジンが使う本体の場所を、設定に合わせる
+function useSettings(s: Settings): Settings {
+  setChosenBins(Object.fromEntries(ENGINE_IDS.map((id) => [id, s.engines[id].path])));
+  return s;
+}
+
+async function readSettings(recipeIds: string[]): Promise<Settings> {
   const f = Bun.file(FILE);
   if (!(await f.exists())) return DEFAULT_SETTINGS;
   try {
@@ -119,7 +129,11 @@ export async function loadSettings(recipeIds: string[]): Promise<Settings> {
   }
 }
 
+export async function loadSettings(recipeIds: string[]): Promise<Settings> {
+  return useSettings(await readSettings(recipeIds));
+}
+
 export async function saveSettings(s: Settings): Promise<void> {
   mkdirSync(dirname(FILE), { recursive: true });
-  await Bun.write(FILE, JSON.stringify(s, null, 2) + "\n");
+  await Bun.write(FILE, JSON.stringify(useSettings(s), null, 2) + "\n");
 }

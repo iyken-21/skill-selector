@@ -94,6 +94,12 @@ describe("settings", () => {
   test("おかしなモデル名は断る", () => {
     expect(() => parseSettings({ ...DEFAULT_SETTINGS, engines: { claude: { model: 'a" b', effort: "" } } }, [])).toThrow();
   });
+  test("本体の場所は絶対パスだけ受け付ける", () => {
+    const withPath = (path: string) => ({ ...DEFAULT_SETTINGS, engines: { ...DEFAULT_SETTINGS.engines, claude: { model: "", effort: "", path } } });
+    expect(parseSettings(withPath("/opt/claude"), []).engines.claude.path).toBe("/opt/claude");
+    expect(() => parseSettings(withPath("claude"), [])).toThrow();
+    expect(() => parseSettings(withPath("/opt/claude\nx"), [])).toThrow();
+  });
   test("知らないレシピの差し替えは断る", () => {
     expect(() => parseSettings({ ...DEFAULT_SETTINGS, recipes: { nope: ["a"] } }, ["exec-deck"])).toThrow();
   });

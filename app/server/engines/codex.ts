@@ -1,13 +1,15 @@
 import { sep } from "node:path";
 import { skillFile } from "../skills.ts";
 import { capture, shorten } from "./exec.ts";
+import { chosenBin } from "./claude-bin.ts";
 import type { Engine, EngineEvent, EngineStatus, ModelOption, RunOptions } from "./types.ts";
 
 // Codex CLI（codex exec --json）。ログインは利用者の Codex と共有する
 const NOISE = /Exceeded skills context budget/;
+const codexBin = () => chosenBin("codex") ?? "codex";
 
 async function status(): Promise<EngineStatus> {
-  const [ver, login] = await Promise.all([capture(["codex", "--version"]), capture(["codex", "login", "status"])]);
+  const [ver, login] = await Promise.all([capture([codexBin(), "--version"]), capture([codexBin(), "login", "status"])]);
   if (!ver.ok) return { installed: false, loggedIn: false };
   const loggedIn = login.ok && /logged in/i.test(login.out);
   return { installed: true, version: ver.out.split(" ").pop(), loggedIn, account: loggedIn ? login.out.replace(/^Logged in using /i, "") : undefined };
@@ -16,7 +18,7 @@ async function status(): Promise<EngineStatus> {
 type CodexModel = { slug: string; display_name: string; description?: string; visibility?: string; supported_reasoning_levels?: { effort: string }[] };
 
 async function models(): Promise<ModelOption[]> {
-  const r = await capture(["codex", "debug", "models"]);
+  const r = await capture([codexBin(), "debug", "models"]);
   if (!r.ok) return [];
   const { models } = JSON.parse(r.out) as { models: CodexModel[] };
   return models
@@ -82,8 +84,8 @@ export function codexArgs(o: Pick<RunOptions, "model" | "effort" | "sessionId">)
   if (o.model) flags.push("-m", o.model);
   if (o.effort) flags.push("-c", `model_reasoning_effort="${o.effort}"`);
   return o.sessionId
-    ? ["codex", "exec", "resume", ...flags, "--", o.sessionId, "-"]
-    : ["codex", "exec", ...flags, "--", "-"];
+    ? [codexBin(), "exec", "resume", ...flags, "--", o.sessionId, "-"]
+    : [codexBin(), "exec", ...flags, "--", "-"];
 }
 
 async function* run(o: RunOptions): AsyncIterable<EngineEvent> {

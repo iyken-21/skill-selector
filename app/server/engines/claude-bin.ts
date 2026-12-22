@@ -39,6 +39,13 @@ export function findDesktopClaude(roots: string[]): string | null {
   return null;
 }
 
+// 設定画面で利用者が選んだ本体。空なら自動で探す
+let chosen: Record<string, string> = {};
+export function setChosenBins(paths: Record<string, string>): void {
+  chosen = { ...paths };
+}
+export const chosenBin = (id: string): string | undefined => chosen[id] || undefined;
+
 export function claudeBin(): string | null {
-  return Bun.which("claude") ?? [join(homedir(), ".local/bin", EXE)].find((p) => existsSync(p)) ?? findDesktopClaude(desktopRoots());
+  return chosenBin("claude") ?? Bun.which("claude") ?? [join(homedir(), ".local/bin", EXE)].find((p) => existsSync(p)) ?? findDesktopClaude(desktopRoots());
 }

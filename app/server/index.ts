@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { checkRequest } from "./guard.ts";
 import { chat } from "./chat.ts";
 import { ENGINES, ENGINE_IDS, engineInfo, type EngineId } from "./engines/index.ts";
+import { capture } from "./engines/exec.ts";
 import { baseReviewers, recipeIds, resolveCatalog } from "./catalog.ts";
 import { importReviewers, parseTemplate, writeTemplate } from "./reviewers.ts";
 import { checkUpdates, installFromGithub, localSkills, removeAppSkill, seedBundledSkills } from "./skills.ts";
@@ -54,6 +55,33 @@ async function login(body: unknown): Promise<Response> {
   const engine = ENGINE_IDS.includes(id as EngineId) ? ENGINES[id as EngineId] : undefined;
   if (!engine?.login) return text("このエンジンはここからログインできません", 400);
   return (await engine.login()) ? Response.json({ ok: true }) : text("ログインできませんでした。もう一度試してください", 500);
+}
+
+// 利用者が選んだ本体を確かめてから設定に入れる。空なら自動で探すのに戻す
+const BIN_NAME: Record<EngineId, { label: string; mark: RegExp }> = {
+  claude: { label: "Claude Code", mark: /Claude Code/ },
+  codex: { label: "Codex", mark: /codex/i },
+};
+
+async function setEnginePath(body: unknown): Promise<Response> {
+  const { id, path } = (body ?? {}) as { id?: unknown; path?: unknown };
+  if (!ENGINE_IDS.includes(id as EngineId) || typeof path !== "string") return text("エンジンの指定が正しくありません", 400);
+  const engine = id as EngineId;
+  if (path) {
+    const ver = await capture([path, "--version"], 10_000);
+    if (!ver.ok || !BIN_NAME[engine].mark.test(ver.out)) {
+      return text(`${BIN_NAME[engine].label} の本体ではないようです。デスクトップアプリそのものではなく、中に入っているコマンドを選んでください`, 400);
+    }
+  }
+  try {
+    const ids = await recipeIds();
+    const s = await loadSettings(ids);
+    await saveSettings(parseSettings({ ...s, engines: { ...s.engines, [engine]: { ...s.engines[engine], path } } }, ids));
+  } catch (e) {
+    return text(e instanceof Error ? e.message : String(e), 400);
+  }
+  await engineInfo(engine, true);
+  return config();
 }
 
 async function putSettings(body: unknown): Promise<Response> {
@@ -145,6 +173,7 @@ const server = Bun.serve({
       case "GET /config": return config();
       case "GET /engines": return engines(url.searchParams.has("refresh"));
       case "POST /engines/login": return login(await readJson(req));
+      case "POST /engines/path": return setEnginePath(await readJson(req));
       case "GET /skills/local": return Response.json(localSkills());
       case "GET /skills/updates": return Response.json(await checkUpdates(url.searchParams.has("refresh")));
       case "POST /skills/install": { const body = await readJson(req); return skillAction(() => installFromGithub(field(body, "url"))); }
@@ -184,6 +213,7 @@ const server = Bun.serve({
 });
 
 seedBundledSkills();
+await loadSettings(await recipeIds());
 initWorkspace((file) => server.publish("files", JSON.stringify({ file })), process.argv[2]);
 console.log(`studio app: http://127.0.0.1:${PORT}  (work dir: ${getWorkDir()})`);
 // エンジンの状態は調べるのに数秒かかるので、起動時に先に調べておく

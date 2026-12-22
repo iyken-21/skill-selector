@@ -51,6 +51,42 @@ function loginButton(info) {
   return box;
 }
 
+// 本体の場所。自動で見つからないときに、利用者が自分で選べるようにする（デスクトップ版だけ）
+function pathField(info) {
+  const path = draft.engines[info.id].path;
+  const dialog = window.__TAURI__?.dialog;
+  if (!dialog && !path) return null;
+  const box = el("div", "field");
+  const note = el("div", "note", path ? `選んだ本体: ${path}` : "見つからないときは、本体（コマンド）の場所を選べます");
+  const send = async (next, btn) => {
+    btn.disabled = true;
+    try {
+      state.config = await api.post("/engines/path", { id: info.id, path: next });
+      draft = { ...draft, engines: { ...draft.engines, [info.id]: { ...draft.engines[info.id], path: next } } };
+      await loadEngines(true);
+      renderEngines();
+    } catch (e) {
+      btn.disabled = false;
+      note.textContent = e.message;
+    }
+  };
+  if (dialog) {
+    const pick = el("button", "ghost", "本体の場所を選ぶ");
+    pick.onclick = async () => {
+      const file = await dialog.open({ multiple: false, directory: false, title: `${info.label} の本体を選ぶ` }).catch((e) => { note.textContent = String(e); return null; });
+      if (typeof file === "string") send(file, pick);
+    };
+    box.append(pick);
+  }
+  if (path) {
+    const auto = el("button", "ghost", "自動で探すのに戻す");
+    auto.onclick = () => send("", auto);
+    box.append(auto);
+  }
+  box.append(note);
+  return box;
+}
+
 function select(options, value, onChange) {
   const s = el("select");
   for (const [v, label] of options) s.add(new Option(label, v));
@@ -84,6 +120,8 @@ function renderEngines() {
     top.append(radio, el("b", "", info.label), el("span", "status" + (st.ng ? " ng" : ""), st.text));
     card.append(top);
     if (info.status.installed && !info.status.loggedIn && info.canLogin) card.append(loginButton(info));
+    const where = pathField(info);
+    if (where) card.append(where);
     if (info.status.installed) {
       const setChoice = (patch) => {
         draft = { ...draft, engines: { ...draft.engines, [info.id]: { ...choice, ...patch } } };
