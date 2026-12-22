@@ -5,7 +5,7 @@ import { ROOT } from "./paths.ts";
 
 // 別のセッションで Claude Code が書いた HTML / Markdown / テキストを、更新の新しい順に返す。
 // Bash で作ったり名前を変えたりしたファイルは file_path に残らないので、Bash のコマンドに出てくるパスも拾う。
-// セッション記録は合計で GB 単位になるので、走査は ripgrep に任せて結果を少しの間使い回す
+// セッション記録は合計で GB 単位になるので、走査はできるだけ ripgrep に任せて結果を少しの間使い回す
 const PROJECTS = join(HOME, ".claude/projects");
 const RECENT_DAYS = 30;
 const RECENT_LIMIT = 100;
@@ -40,10 +40,9 @@ async function scan(): Promise<RecentFile[]> {
     .map((f) => join(PROJECTS, f))
     .filter((f) => (statSync(f, { throwIfNoEntry: false })?.mtimeMs ?? 0) > cutoff);
   if (!logs.length) return [];
-  const proc = Bun.spawn(["rg", "-o", "--no-filename", "-N", "-e", WRITE_RE, "-e", BASH_RE, ...logs], { stdout: "pipe", stderr: "ignore" });
   const written = new Set<string>();
   const mentioned = new Set<string>();
-  for (const line of (await new Response(proc.stdout).text()).split("\n")) {
+  for (const line of await grepLogs(logs)) {
     const w = line.match(/"file_path":("[^"]+")$/);
     if (w?.[1]) written.add(JSON.parse(w[1]));
     const b = line.match(/"command":("(?:[^"\\]|\\.)*")$/);
@@ -62,8 +61,20 @@ async function scan(): Promise<RecentFile[]> {
   return files.sort((a, b) => b.mtime - a.mtime).slice(0, RECENT_LIMIT);
 }
 
+// 記録から、ファイルを書いた所と Bash のコマンドを抜き出す。
+// ripgrep がない環境（Windows など）では、記録を一つずつ読んで同じ所を拾う（遅いが結果は同じ）
+export async function grepLogs(logs: string[], rg = Bun.which("rg")): Promise<string[]> {
+  if (rg) {
+    const proc = Bun.spawn([rg, "-o", "--no-filename", "-N", "-e", WRITE_RE, "-e", BASH_RE, ...logs], { stdout: "pipe", stderr: "ignore" });
+    return (await new Response(proc.stdout).text()).split("\n").filter(Boolean);
+  }
+  const re = new RegExp(`${WRITE_RE}|${BASH_RE}`, "g");
+  const lines: string[] = [];
+  for (const log of logs) lines.push(...((await Bun.file(log).text()).match(re) ?? []));
+  return lines;
+}
+
 export async function recent(): Promise<Response> {
-  if (!Bun.which("rg")) return new Response("最近のファイルを探すには ripgrep (rg) が必要です", { status: 500 });
   if (!cache || Date.now() - cache.at > RECENT_TTL_MS) cache = { at: Date.now(), files: scan() };
   try {
     return Response.json(await cache.files);

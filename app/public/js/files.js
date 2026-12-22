@@ -21,10 +21,10 @@ export function recentItem(f) {
   return li;
 }
 
-// 絞り込み欄に貼ったファイルのパス（引用符で囲んであってもよい）。パスでなければ空
+// 絞り込み欄に貼ったファイルのパス（引用符で囲んであってもよい。Windows の C:\ も）。パスでなければ空
 const typedPath = () => {
   const t = $("recentFilter").value.trim().replace(/^["']|["']$/g, "");
-  return /^(~\/|\/)/.test(t) && /\.(html?|md|markdown|txt)$/i.test(t) ? t : "";
+  return /^(~[\\/]|\/|[a-z]:[\\/])/i.test(t) && /\.(html?|md|markdown|txt)$/i.test(t) ? t : "";
 };
 
 async function renderRecent() {

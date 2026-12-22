@@ -82,7 +82,7 @@ export function browse(dirParam: string | null): Response {
 // 選んだファイルのフォルダを作業フォルダにする
 export function open(path: unknown): Response {
   if (typeof path !== "string") return new Response("ファイルを指定してください", { status: 400 });
-  const file = resolve(path.startsWith("~/") ? join(HOME, path.slice(2)) : path);
+  const file = resolve(/^~[\\/]/.test(path) ? join(HOME, path.slice(2)) : path);
   if (!inside(HOME, file) || !SOURCE_EXT.test(file) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
     return new Response("HTML / Markdown / テキストのファイルを選んでください", { status: 400 });
   }

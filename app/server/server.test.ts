@@ -9,8 +9,8 @@ import { resolveCatalog } from "./catalog.ts";
 import { importReviewers, parseTemplate, toTemplate } from "./reviewers.ts";
 import { historyStore, parseHistory } from "./history.ts";
 import { openerArgs } from "./external.ts";
-import { pathsInCommand } from "./recent.ts";
-import { mkdtempSync, rmSync } from "node:fs";
+import { grepLogs, pathsInCommand } from "./recent.ts";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -316,5 +316,21 @@ describe("recent", () => {
     const cmd = 'cd "/Users/me/!data/A/" && mv "旧.html" new.html && open "/Users/me/!data/A/new.html"; cat /Users/me/a\\ b/c.md > /tmp/x.txt';
     expect(pathsInCommand(cmd)).toEqual(["/Users/me/!data/A/new.html", "/Users/me/a b/c.md", "/tmp/x.txt"]);
     expect(pathsInCommand("ls ~/docs/plan.md src/rel.md")).toEqual([join(homedir(), "docs/plan.md")]);
+  });
+
+  test("ripgrep がなくても、記録から同じ所を拾う", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "studio-recent-"));
+    const log = join(dir, "s.jsonl");
+    writeFileSync(log, [
+      JSON.stringify({ message: { content: [{ type: "tool_use", name: "Write", input: { file_path: "C:\\Users\\me\\a.md", content: "x" } }] } }),
+      JSON.stringify({ message: { content: [{ type: "tool_use", name: "Bash", input: { command: 'open "/Users/me/b c.html"' } }] } }),
+      JSON.stringify({ message: { content: [{ type: "tool_use", name: "Read", input: { file_path: "/Users/me/d.md" } }] } }),
+    ].join("\n"));
+    const own = await grepLogs([log], null);
+    expect(own).toHaveLength(2);
+    expect(own[0]).toContain("a.md");
+    expect(own[1]).toContain("b c.html");
+    if (Bun.which("rg")) expect(await grepLogs([log])).toEqual(own);
+    rmSync(dir, { recursive: true, force: true });
   });
 });
