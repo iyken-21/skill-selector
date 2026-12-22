@@ -118,7 +118,7 @@ export function restore(root: string, id: string): Checkpoint | null {
   return withCheckpoint(root, files, `「${cp.label}」を元に戻す`, () => {
     for (const f of cp.changed) {
       const p = join(root, f);
-      mkdirSync(dirname(p), { recursive: true });
+      if (!existsSync(dirname(p))) mkdirSync(dirname(p), { recursive: true }); // 作業フォルダ直下なら作らない（workspace.ts の setWorkDir と同じ理由）
       copyFileSync(savedPath(root, cp.id, f), p);
     }
     for (const f of cp.created) rmSync(join(root, f), { force: true });

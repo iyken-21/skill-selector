@@ -159,6 +159,11 @@ const server = Bun.serve({
   port: PORT,
   hostname: "127.0.0.1",
   idleTimeout: 0,
+  // 処理中に投げられたエラーは、Bun のデバッグ用ページ（HTML）ではなく短い文で返す。画面はそれをそのまま見せる
+  error(e) {
+    console.error(e);
+    return text(`うまく処理できませんでした: ${e.message}`, 500);
+  },
   websocket: {
     open: (ws) => { ws.subscribe("files"); },
     message: () => {},

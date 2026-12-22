@@ -35,7 +35,8 @@ export const getWorkDir = () => workDir;
 
 function setWorkDir(dir: string) {
   workDir = dir;
-  mkdirSync(workDir, { recursive: true });
+  // Windows の「ダウンロード」など特別なフォルダは、あっても recursive の mkdir が EEXIST で失敗するので、ないときだけ作る
+  if (!existsSync(workDir)) mkdirSync(workDir, { recursive: true });
   watcher?.close();
   watcher = watch(workDir, { recursive: true }, (_ev, name) => {
     if (name && !name.split(sep).some(hidden)) onChange(toPosix(name));
