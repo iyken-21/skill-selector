@@ -1,18 +1,23 @@
-import { $, el, api, ago, emit, state, tildePath } from "./core.js";
-import { historyId, note, resumeConversation, saveHistory } from "./chat.js";
+import { $, el, api, ago, emit, state, tabs, tildePath } from "./core.js";
+import { note, resumeConversation, saveHistory } from "./chat.js";
+import { newTab, switchTab, tabOf } from "./tabs.js";
 
 // 直近の会話の一覧。選ぶと、その会話の作業フォルダとファイルに戻り、続きから頼める
 let entries = [];
 
 function item(h) {
   const li = el("li");
-  const current = h.id === historyId();
+  const open = tabOf(h.id);
   const head = el("div", "hist-head");
   head.append(el("b", "", h.title), el("time", "", ago(h.at)));
-  if (current) head.append(el("span", "hist-now", "表示中"));
+  if (open) head.append(el("span", "hist-now", open === tabs.current ? "表示中" : "タブで開いています"));
   li.append(head, el("div", "where", `${h.file || "ファイルなし"} · ${tildePath(h.workDir)}`));
   li.title = `${h.workDir}/${h.file}`;
-  li.onclick = () => (current ? $("historyDialog").close() : resume(h.id));
+  li.onclick = () => {
+    if (!open) return resume(h.id);
+    $("historyDialog").close();
+    switchTab(open);
+  };
   return li;
 }
 
@@ -26,10 +31,10 @@ function render() {
 }
 
 async function resume(id) {
-  if (state.running) return note("応答中は会話を切り替えられません", true);
   try {
     const entry = await api.get("/history/" + encodeURIComponent(id));
-    await saveHistory(); // いまの会話も、戻ってこられるように残しておく
+    if (state.running) newTab(); // 応答中の会話はそのタブで続け、新しいタブで開く
+    else await saveHistory(); // いまの会話も、戻ってこられるように残しておく
     const { workDir } = await api.post("/workdir", { dir: entry.workDir });
     $("historyDialog").close();
     emit("workspace", { workDir, file: entry.file });

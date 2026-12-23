@@ -2,6 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { inside } from "./workspace.ts";
 import { withCheckpoint, type Checkpoint } from "./versions.ts";
+import { editMarkdownSource } from "./mdedit.ts";
 
 // 文字を直接直す: プレビューで書き換えた部分の中身を、ファイルの同じ要素に書き戻す（AI は使わない）
 const MAX_HTML = 50_000;
@@ -18,6 +19,12 @@ function str(body: unknown, key: string, max: number): string {
   return v;
 }
 
+function int(body: unknown, key: string): number {
+  const v = (body as Record<string, unknown> | undefined)?.[key];
+  if (!Number.isInteger(v) || (v as number) < 0) throw new Error(`${key} の指定が正しくありません`);
+  return v as number;
+}
+
 async function rewrite(src: string, selector: string, handlers: HTMLRewriterTypes.HTMLRewriterElementContentHandlers): Promise<string> {
   try {
     return await new HTMLRewriter().on(selector, handlers).transform(new Response(src)).text();
@@ -26,20 +33,23 @@ async function rewrite(src: string, selector: string, handlers: HTMLRewriterType
   }
 }
 
-// selector に当たる要素がファイルにちょうど一つあり、その文字が before と同じときだけ、中身を html に置き換える
+// HTML: selector に当たる要素がファイルにちょうど一つあり、その文字が before と同じときだけ、中身を html に置き換える
+// Markdown: 画面で before と同じ文字の部分が count 個あり、その nth 番目（0 から）に当たる行を書き換える
 export async function editText(root: string, body: unknown): Promise<Checkpoint | null> {
   const file = str(body, "file", 500);
-  const selector = str(body, "selector", 1000);
   const before = str(body, "before", MAX_HTML);
   const html = str(body, "html", MAX_HTML);
   const label = str(body, "label", 200);
   const path = join(root, file);
-  if (!inside(root, path) || !/\.html?$/i.test(file)) throw new Error("HTML のファイルだけ直接直せます");
+  if (!inside(root, path) || !/\.(html?|md|markdown)$/i.test(file)) throw new Error("HTML か Markdown のファイルだけ直接直せます");
   const src = readFileSync(path, "utf8");
+  const save = (out: string) => withCheckpoint(root, [file], `${label} の文字を直す`, () => writeFileSync(path, out));
+  if (/\.(md|markdown)$/i.test(file)) return save(editMarkdownSource(src, before, html, int(body, "nth"), int(body, "count"), norm, NOT_FOUND));
+  const selector = str(body, "selector", 1000);
   let count = 0;
   let found = "";
   await rewrite(src, selector, { element: () => { count++; }, text: (t) => { if (count === 1) found += t.text; } });
   if (count !== 1 || norm(found) !== norm(before)) throw new Error(NOT_FOUND);
   const out = await rewrite(src, selector, { element: (e) => { e.setInnerContent(html, { html: true }); } });
-  return withCheckpoint(root, [file], `${label} の文字を直す`, () => writeFileSync(path, out));
+  return save(out);
 }

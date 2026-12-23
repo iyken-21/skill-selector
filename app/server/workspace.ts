@@ -92,12 +92,16 @@ export function open(path: unknown): Response {
 }
 
 // 履歴の会話に戻るときは、その会話をしたときの作業フォルダに戻す（会話の記録はフォルダごとに分かれている）
+// 作業フォルダにしてよいフォルダか（ホームの中か、新しく作るときのフォルダの中で、いまもある）
+export function workDirOf(dir: string): string | undefined {
+  const d = resolve(dir);
+  return (inside(HOME, d) || inside(PROJECTS_ROOT, d)) && statSync(d, { throwIfNoEntry: false })?.isDirectory() ? d : undefined;
+}
+
 export function openDir(dir: unknown): Response {
   if (typeof dir !== "string") return new Response("フォルダを指定してください", { status: 400 });
-  const d = resolve(dir);
-  if (!inside(HOME, d) || !statSync(d, { throwIfNoEntry: false })?.isDirectory()) {
-    return new Response("この会話の作業フォルダが見つかりません", { status: 404 });
-  }
+  const d = workDirOf(dir);
+  if (!d) return new Response("この会話の作業フォルダが見つかりません", { status: 404 });
   setWorkDir(d);
   return Response.json({ workDir });
 }

@@ -21,6 +21,11 @@ export function addRecipeOptions(select, recipes, show = () => true) {
   select.append(...[...groups.values()].filter((g) => g.children.length));
 }
 
+// 並行して進める作業のタブ。会話と作業フォルダ・ファイルをタブごとに持つ（切り替えは tabs.js）
+export const tabs = { all: [], current: null };
+// タブごとの保存先。最初のタブは id が空で、これまでの保存先をそのまま使う
+export const tabKey = (name, tab = tabs.current) => (tab.id ? `${name}.${tab.id}` : name);
+
 export const state = {
   config: null, // GET /config の結果（設定・カタログ・作業フォルダ）
   engines: [], // GET /engines の結果（状態・モデル一覧）
@@ -28,7 +33,7 @@ export const state = {
   base: "", // 作り変えの元にするファイル（作業フォルダからの相対パス）
   selection: null, // 選んだ要素 { selector, html }
   recipe: null, // 最初のボタンで選んだレシピ { id, label }
-  running: null, // 応答中の AbortController
+  get running() { return tabs.current?.running ?? null; }, // 表示中のタブの応答（AbortController）
 };
 
 const listeners = {};
@@ -59,11 +64,11 @@ export const tildePath = (p) => p.replace(/^\/Users\/[^/]+/, "~");
 
 // 会話はエンジンごとに別物なので、どのエンジンの会話かも一緒に覚える
 export const session = {
-  get() {
-    try { return JSON.parse(localStorage.getItem("app.session")) ?? {}; } catch { return {}; }
+  get(tab = tabs.current) {
+    try { return JSON.parse(localStorage.getItem(tabKey("app.session", tab))) ?? {}; } catch { return {}; }
   },
-  set(engine, id) { localStorage.setItem("app.session", JSON.stringify({ engine, id })); },
-  clear() { localStorage.removeItem("app.session"); },
+  set(engine, id, tab = tabs.current) { localStorage.setItem(tabKey("app.session", tab), JSON.stringify({ engine, id })); },
+  clear(tab = tabs.current) { localStorage.removeItem(tabKey("app.session", tab)); },
 };
 
 // 別のウィンドウで見るページを開く。アプリの画面は新しいウィンドウを開けないので、既定のブラウザに頼む

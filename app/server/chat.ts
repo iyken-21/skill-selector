@@ -2,7 +2,7 @@ import { ENGINES, type EngineEvent } from "./engines/index.ts";
 import { resolveCatalog, recipeIds, type ResolvedCatalog } from "./catalog.ts";
 import { buildPrompt, reviewAgents, skillsFor, systemAppend, type ChatInput } from "./prompt.ts";
 import { loadSettings } from "./settings.ts";
-import { getWorkDir } from "./workspace.ts";
+import { getWorkDir, workDirOf } from "./workspace.ts";
 import { designs } from "./designs.ts";
 import { checkpoint, snapshot } from "./versions.ts";
 import { IMAGE_PATH } from "./attach.ts";
@@ -16,7 +16,7 @@ const obj = (v: unknown): Record<string, unknown> | undefined =>
   typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined;
 
 // 画面から届いた依頼を検査する
-export function parseChat(body: unknown, c: ResolvedCatalog): { input: ChatInput; engine?: string; sessionId?: string; design?: string } {
+export function parseChat(body: unknown, c: ResolvedCatalog): { input: ChatInput; engine?: string; sessionId?: string; design?: string; workDir?: string } {
   const b = obj(body);
   if (!b) throw new Error("依頼の形式が正しくありません");
   const message = str(b.message ?? "", 20_000);
@@ -60,7 +60,7 @@ export function parseChat(body: unknown, c: ResolvedCatalog): { input: ChatInput
   }
   if (!input.message && !input.remake && !input.recipe && !input.review && !input.taste) throw new Error("依頼を書いてください");
   const sessionId = typeof b.sessionId === "string" && SESSION_ID.test(b.sessionId) ? b.sessionId : undefined;
-  return { input, engine: str(b.engine, 20), sessionId, design: str(b.design, 40) || undefined };
+  return { input, engine: str(b.engine, 20), sessionId, design: str(b.design, 40) || undefined, workDir: str(b.workDir, 1_000) || undefined };
 }
 
 export async function chat(req: Request, body: unknown): Promise<Response> {
@@ -77,7 +77,10 @@ export async function chat(req: Request, body: unknown): Promise<Response> {
     if (!d) return new Response("そのデザインは見つかりません。デザインを選び直してください", { status: 400 });
     parsed.input.design = { name: d.name, css: d.css, links: d.links };
   }
-  const missing = parsed.input.images?.find((p) => !existsSync(join(getWorkDir(), p)));
+  // タブごとに作業フォルダが違うので、依頼を出したタブのフォルダで作業する
+  const cwd = parsed.workDir ? workDirOf(parsed.workDir) : getWorkDir();
+  if (!cwd) return new Response("この会話の作業フォルダが見つかりません", { status: 400 });
+  const missing = parsed.input.images?.find((p) => !existsSync(join(cwd, p)));
   if (missing) return new Response(`添えた画像 ${missing} が作業フォルダにありません。添え直してください`, { status: 400 });
   const engine = ENGINES[settings.engine];
   const choice = settings.engines[settings.engine];
@@ -95,7 +98,6 @@ export async function chat(req: Request, body: unknown): Promise<Response> {
       send({ type: "engine", id: engine.id, label: engine.label });
       if (parsed.sessionId && !sameEngine) send({ type: "notice", message: `${engine.label} に切り替わったので、新しい会話として始めます` });
       // 書き換わったファイルを元に戻せるよう、依頼の前の状態を読んでおく
-      const cwd = getWorkDir();
       const before = snapshot(cwd);
       try {
         for await (const ev of engine.run({

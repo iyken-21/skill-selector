@@ -11,6 +11,7 @@ import { historyStore, parseHistory } from "./history.ts";
 import { openerArgs } from "./external.ts";
 import { grepLogs, pathsInCommand } from "./recent.ts";
 import { saveImage } from "./attach.ts";
+import { workDirOf } from "./workspace.ts";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -377,5 +378,20 @@ describe("添えた画像", () => {
     const args = codexArgs({ model: "", effort: "", images: ["/w/images/logo.png"] });
     expect(args.slice(args.indexOf("-i"), args.indexOf("-i") + 2)).toEqual(["-i", "/w/images/logo.png"]);
     expect(args.slice(-2)).toEqual(["--", "-"]);
+  });
+});
+
+describe("タブ", () => {
+  test("タブの作業フォルダは、ホームの中にいまあるフォルダだけ使う", () => {
+    const dir = mkdtempSync(join(homedir(), ".studio-tab-"));
+    try {
+      expect(workDirOf(dir)).toBe(dir);
+      expect(workDirOf(join(dir, "nope"))).toBeUndefined();
+      expect(workDirOf("/etc")).toBeUndefined();
+      writeFileSync(join(dir, "a.txt"), "");
+      expect(workDirOf(join(dir, "a.txt"))).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

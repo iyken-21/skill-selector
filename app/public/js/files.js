@@ -1,5 +1,6 @@
 import { $, el, state, api, emit, ago, tildePath } from "./core.js";
 import { currentFile, folderFiles, loadFile } from "./preview.js";
+import { newTab } from "./tabs.js";
 
 let recentFiles = null;
 let browsing = "";
@@ -70,10 +71,10 @@ async function browse(dir) {
 
 // 選んだファイルのフォルダを作業フォルダにして、そのファイルを作り変えの元にする
 export async function openPath(path) {
-  if (state.running) return emit("note", { text: "応答中はファイルを切り替えられません", error: true });
   try {
     const { workDir, file } = await api.post("/open", { path });
     $("fileDialog").close();
+    if (state.running) newTab(); // 応答中の会話はそのタブで続け、新しいタブで開く
     emit("workspace", { workDir, file });
   } catch (e) {
     emit("note", { text: e.message, error: true });

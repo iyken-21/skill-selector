@@ -125,6 +125,10 @@ function tagPath(node) {
 
 // 文字だけのまとまり（見出し・段落・項目など）なら直せる。中に段落や図を含む大きなまとまりは直さない
 const BLOCKS = "address, article, aside, blockquote, canvas, dd, div, dl, dt, fieldset, figure, footer, form, h1, h2, h3, h4, h5, h6, header, hr, iframe, img, li, main, nav, ol, p, pre, section, svg, table, ul, video";
+// Markdown は行ごとに書き戻すので、太字などの中を押しても、その行のまとまり全体を直す
+const MD_FILE = /\.(md|markdown)$/i;
+const MD_BLOCKS = "h1, h2, h3, h4, h5, h6, p, li, td, th";
+const textKey = (node) => (node.textContent ?? "").replace(/\s+/g, "");
 const editable = (node) => !node.matches("img, svg, table, video, canvas, iframe, script, style") && !node.querySelector(BLOCKS) && (node.textContent ?? "").trim() !== "";
 
 const PEEK = "押すと、そこだけ頼めます。ダブルクリックで文字を直接直せます";
@@ -139,8 +143,10 @@ function flashPeek(msg) {
 }
 
 function startEdit(node) {
-  if (!/\.html?$/i.test(current)) return;
-  if (!editable(node)) { flashPeek("ここは文字だけの部分ではないので、直接は直せません"); return; }
+  const md = MD_FILE.test(current);
+  if (!md && !/\.html?$/i.test(current)) return;
+  if (md) node = node.closest(MD_BLOCKS);
+  if (!node || !editable(node)) { flashPeek("ここは文字だけの部分ではないので、直接は直せません"); return; }
   const doc = node.ownerDocument;
   const win = doc.defaultView;
   const file = current;
@@ -148,6 +154,9 @@ function startEdit(node) {
   const before = node.textContent;
   const beforeHtml = node.innerHTML;
   const label = describe(node);
+  // Markdown: 同じ文字の部分がいくつあり、そのうち何番目か（ファイルの中の行を決めるため）
+  const same = md ? [...doc.querySelectorAll(MD_BLOCKS)].filter((n) => editable(n) && textKey(n) === textKey(node)) : [];
+  const place = md ? { nth: same.indexOf(node), count: same.length } : {};
   // plaintext-only は編集中だけ空白をそのまま見せる（pre-wrap）ため、保存後の見た目とずれる。
   // 通常の編集にして、書式や貼り付けは下の onInput で文字だけに絞る
   node.contentEditable = "true";
@@ -166,7 +175,7 @@ function startEdit(node) {
     const html = stripMarks(node.innerHTML);
     if (!save || html === stripMarks(beforeHtml)) { node.innerHTML = beforeHtml; return; }
     try {
-      const r = await api.post("/edit", { file, selector, before, html, label });
+      const r = await api.post("/edit", { file, selector, before, html, label, ...place });
       note(`${label} の文字を直しました`);
       if (r.id) addUndo(r.id, r.files);
       state.selection = null;

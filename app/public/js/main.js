@@ -1,5 +1,5 @@
 import { $, state, api, on, tildePath, wireDialogs } from "./core.js";
-import { initChat, note, resetConversation } from "./chat.js";
+import { initChat, linkFiles, note, resetConversation } from "./chat.js";
 import { initIntent, renderComposer } from "./intent.js";
 import { initAttach } from "./attach.js";
 import { initPreview, loadFile, refreshFiles } from "./preview.js";
@@ -13,6 +13,7 @@ import { engineSummary, initSettings, loadEngines } from "./settings.js";
 import { initStart, renderStart } from "./start.js";
 import { initHistory } from "./history.js";
 import { initLook } from "./look.js";
+import { initTabs, newTab } from "./tabs.js";
 
 function setWorkDir(dir) {
   state.workDir = dir;
@@ -64,10 +65,19 @@ on("workspace", async ({ workDir, file }) => {
   await refreshFiles();
   loadFile(file);
 });
+// タブを切り替えたら、そのタブの作業フォルダとファイルに戻す（会話はタブが持っている）
+on("tab", async ({ workDir, file, base }) => {
+  setWorkDir(workDir);
+  setBase(base ?? "");
+  localStorage.setItem("app.file", file ?? "");
+  await refreshFiles();
+  loadFile(file);
+  linkFiles();
+});
 
 $("newBtn").addEventListener("click", async () => {
-  if (state.running) return note("応答中は新しく始められません", true);
   const { workDir } = await api.post("/project/new");
+  if (state.running) newTab(); // 応答中の会話はそのタブで続け、新しいタブで始める
   setWorkDir(workDir);
   setBase("");
   state.selection = null;
@@ -82,6 +92,7 @@ async function main() {
   state.config = await api.get("/config");
   setWorkDir(state.config.workDir);
   await restoreBase();
+  initTabs();
   initChat();
   initIntent();
   initAttach();
