@@ -1,4 +1,4 @@
-import { existsSync, watch, mkdirSync, readdirSync, statSync, type FSWatcher } from "node:fs";
+import { copyFileSync, existsSync, watch, mkdirSync, readdirSync, statSync, type FSWatcher } from "node:fs";
 import { resolve, join, relative, sep, dirname, basename } from "node:path";
 import { homedir } from "node:os";
 import { ROOT } from "./paths.ts";
@@ -84,11 +84,16 @@ export function browse(dirParam: string | null): Response {
 export function open(path: unknown): Response {
   if (typeof path !== "string") return new Response("ファイルを指定してください", { status: 400 });
   const file = resolve(/^~[\\/]/.test(path) ? join(HOME, path.slice(2)) : path);
-  if (!inside(HOME, file) || !SOURCE_EXT.test(file) || !statSync(file, { throwIfNoEntry: false })?.isFile()) {
-    return new Response("HTML / Markdown / テキストのファイルを選んでください", { status: 400 });
+  if (!SOURCE_EXT.test(file)) return new Response("HTML / Markdown / テキストのファイルを選んでください", { status: 400 });
+  if (!statSync(file, { throwIfNoEntry: false })?.isFile()) return new Response("ファイルが見つかりません", { status: 404 });
+  if (inside(HOME, file)) {
+    setWorkDir(dirname(file));
+    return Response.json({ workDir, file: basename(file) });
   }
-  setWorkDir(dirname(file));
-  return Response.json({ workDir, file: basename(file) });
+  // 一時フォルダなどホームの外のファイルは、そのフォルダを作業場所にせず、新しい作品のフォルダに写して開く
+  newProject();
+  copyFileSync(file, join(workDir, basename(file)));
+  return Response.json({ workDir, file: basename(file), copied: true });
 }
 
 // 履歴の会話に戻るときは、その会話をしたときの作業フォルダに戻す（会話の記録はフォルダごとに分かれている）

@@ -72,10 +72,11 @@ async function browse(dir) {
 // 選んだファイルのフォルダを作業フォルダにして、そのファイルを作り変えの元にする
 export async function openPath(path) {
   try {
-    const { workDir, file } = await api.post("/open", { path });
+    const { workDir, file, copied } = await api.post("/open", { path });
     $("fileDialog").close();
     if (state.running) newTab(); // 応答中の会話はそのタブで続け、新しいタブで開く
     emit("workspace", { workDir, file });
+    if (copied) emit("note", { text: "ホームフォルダの外にあるファイルなので、新しいフォルダに写して開きました。直すのは写しのほうです" });
   } catch (e) {
     emit("note", { text: e.message, error: true });
   }

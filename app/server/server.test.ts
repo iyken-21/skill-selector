@@ -11,7 +11,7 @@ import { historyStore, parseHistory } from "./history.ts";
 import { openerArgs } from "./external.ts";
 import { grepLogs, pathsInCommand } from "./recent.ts";
 import { saveImage } from "./attach.ts";
-import { workDirOf } from "./workspace.ts";
+import { open, workDirOf } from "./workspace.ts";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -393,5 +393,32 @@ describe("タブ", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+});
+
+describe("ファイルを開く", () => {
+  test("ホームの外（一時フォルダなど）のファイルは、新しい作業フォルダに写して開く", async () => {
+    const src = mkdtempSync(join(tmpdir(), "studio-open-"));
+    const path = join(src, "explain.html");
+    writeFileSync(path, "<h1>hi</h1>");
+    let workDir = "";
+    try {
+      const res = open(path);
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { workDir: string; file: string; copied?: boolean };
+      workDir = body.workDir;
+      expect(body.file).toBe("explain.html");
+      expect(body.copied).toBe(true);
+      expect(readFileSync(join(workDir, "explain.html"), "utf8")).toBe("<h1>hi</h1>");
+    } finally {
+      rmSync(src, { recursive: true, force: true });
+      if (workDir) rmSync(workDir, { recursive: true, force: true });
+    }
+  });
+  test("ないファイルと、扱えない種類のファイルは、それぞれ理由を返す", async () => {
+    const missing = open(join(tmpdir(), "studio-nope", "a.html"));
+    expect(missing.status).toBe(404);
+    expect(await missing.text()).toContain("見つかりません");
+    expect(await open("/etc/hosts").text()).toContain("HTML / Markdown / テキスト");
   });
 });
